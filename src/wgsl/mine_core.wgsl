@@ -23,7 +23,7 @@ struct MineU {
   outside: f32, hurt: f32, exitAperture: f32, veins: f32,
   look: vec4f,                                     // where the eyes look (portal plane), blink, dread
   shipS: f32, gfx: f32, startSeg: f32, white: f32, // white: the yard floods with light (escape)
-  title: vec4f,                                    // half width of the word COLOR in the title sign
+  title: vec4f,                                    // half width of the word COLOR in the title sign, pipe glow, crumble, fire
   toSegR: vec4f, toSegU: vec4f, toSegF: vec4f,     // camera space to the starting segment: rows, w = offset
   mat: array<vec4f, 24>,                           // texture layer, ramp, second ramp, gloss
 }
@@ -38,6 +38,8 @@ const F_FACADE = 4096u; const F_LAMPBOX = 8192u;
 
 const K_WALL = 0u; const K_FRAME = 1u; const K_DOOR = 2u; const K_PIPE = 3u; const K_GLASS = 4u;
 const K_LAMP = 5u; const K_CABLE = 6u; const K_BEAM = 7u; const K_CAP = 8u; const K_COLLAR = 9u;
+
+//#include "mine_escape"
 
 struct Surf { d: f32, kind: u32, wall: u32, w: f32, t: f32 }
 
@@ -111,6 +113,9 @@ fn map(si: u32, p: vec3f) -> Surf {
   let facet = (*S).facet;
   let rocky = (*S).mats[r.wall] <= 2u || (*S).mats[r.wall] == 15u || (*S).mats[r.wall] == 16u || (*S).mats[r.wall] == 18u;
   if (facet > 0.0 && r.d < facet + 0.6 && rocky) { r.d = (r.d - facets(r.wall, s, r.w) * facet) * 0.86; }
+  if (U.title.z > 0.0 && r.d < 2.0 && (fl & F_YARD) == 0u && U.shipS - s < 76.0 && U.shipS - s > -14.0) {
+    r.d = crumbleD(r.d, crumbleAt(r.wall, s, r.w, 8.0));
+  }
   if (U.liquid > 0.0 && r.d < 2.0) { // waves use the perimeter so they join at corners
     let c = (f32(r.wall) + r.w) * TAU / 4.0; let T = F.world;
     let wv = sin(s * 0.9 - T * 5.0 + sin(c * 2.0 + T) * 1.4) * 0.5 + sin(s * 0.43 + c * 3.0 + T * 2.3) * 0.35 + sin(s * 2.3 - T * 7.0 + c * 5.0) * 0.12;
@@ -165,6 +170,9 @@ fn map(si: u32, p: vec3f) -> Surf {
   if ((fl & F_LAMPBOX) != 0u) { let k = box3(p - (*S).lampA.xyz, vec3f(0.62, 0.10, 0.20)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_LAMP; r.wall = 0u; } }
   if ((fl & F_LAMP_B) != 0u) { let k = box3(p - (*S).lampB.xyz, vec3f(0.12, 0.42, 0.26)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_LAMP; r.wall = 1u; } }
 
+  // Do not let a long step jump over a door that is still out of range.
+  if ((*S).doorOut != 0u && d1 >= 3.0) { r.d = min(r.d, d1 - 1.0); }
+  if ((*S).doorIn != 0u && d0 >= 3.0) { r.d = min(r.d, d0 - 1.0); }
   if ((*S).doorOut != 0u && d1 < 3.0) {
     let q = p - (*S).xp;
     let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu)); var k = doorD((*S).doorOut, e, d1, dyn[si].x);

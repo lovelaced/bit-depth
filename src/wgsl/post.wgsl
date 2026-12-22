@@ -8,7 +8,7 @@ struct Post {
   persist: f32, zoom: f32, twist: f32, mosh: f32,
   drift: vec2f, melt: f32, altAll: f32,
   waveCenter: vec3f, waveRadius: f32,
-  waveWidth: f32, fresh: f32, hist: f32, pad1: f32, // fresh = 1: history is empty
+  waveWidth: f32, fresh: f32, hist: f32, flood: f32, // fresh = 1: history is empty. flood: light eats the frame (2-color mode)
   rampHue: array<vec4f, 16>, // OKLab a, b of each ramp's middle shade
 }
 @group(1) @binding(0) var<uniform> P: Post;
@@ -89,6 +89,25 @@ fn edgeAt(p: vec2i, dist: f32) -> f32 {
   return max(e, n0.a);
 }
 
+/** Lines for the 2-color section: bold up close, and only outlines inside the cockpit. */
+fn edgeBold(p: vec2i, dist: f32, cockpit: bool) -> f32 {
+  let mx = vec2i(F.res) - 1;
+  if (cockpit) {
+    var e = 0.0;
+    for (var i = 0; i < 4; i++) {
+      let o = array<vec2i, 4>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1))[i];
+      let q = clamp(p + o, vec2i(0), mx);
+      if ((textureLoad(idxTex, q, 0).b & FLAG_COCKPIT) == 0u) { return 1.0; }
+      e = max(e, step(0.05, (textureLoad(lumTex, q, 0).a - dist) / max(dist, 0.05)));
+    }
+    return e;
+  }
+  var e = edgeAt(p, dist);
+  if (dist < 34.0) { e = max(e, edgeAt(min(p + vec2i(1, 0), mx), textureLoad(lumTex, min(p + vec2i(1, 0), mx), 0).a)); }
+  if (dist < 14.0) { e = max(e, edgeAt(min(p + vec2i(0, 1), mx), textureLoad(lumTex, min(p + vec2i(0, 1), mx), 0).a)); }
+  return e * smoothstep(130.0, 95.0, dist);
+}
+
 fn tone(b: f32) -> f32 { return pow(1.0 - exp(-max(b, 0.0) * P.exposure * F.exposure), 1.0 / P.gamma); }
 
 struct Quant { @location(0) index: vec2u }
@@ -100,12 +119,6 @@ struct Quant { @location(0) index: vec2u }
   if ((flags & FLAG_ANCHOR) != 0u) { th = (f32(id.a) + 0.5) / 256.0; }
   let th2 = bayer4(up.yx + vec2u(1u, 2u));
   let lv = P.shades - 1.0;
-
-  if (P.pack > 0.5) { // two worlds, one byte
-    let a = u32(clamp(floor(tone(l.r) * 15.0 + th), 0.0, 15.0));
-    let b = u32(clamp(floor(tone(textureLoad(lumTexB, p, 0).r) * 15.0 + th), 0.0, 15.0));
-    return Quant(vec2u(a * 16u + b, 0u));
-  }
 
   var ramp = id.r & 15u;
   if (l.b > th2) { ramp = id.g & 15u; }
@@ -125,19 +138,26 @@ struct Quant { @location(0) index: vec2u }
   var s01 = tone(b);
   var edge = 0.0;
   if (P.line > 0.0 || P.duotone > 0.0) {
-    if ((flags & FLAG_NOEDGE) == 0u) { edge = edgeAt(p, dist) * smoothstep(260.0, 40.0, dist); }
+    if ((flags & FLAG_NOEDGE) == 0u) {
+      if ((F.flags & 8u) != 0u) { edge = edgeBold(p, dist, (flags & FLAG_COCKPIT) != 0u); }
+      else { edge = edgeAt(p, dist) * smoothstep(260.0, 40.0, dist); }
+    }
   }
-  if (P.line > 0.0) {
+  if (P.line > 0.0 && P.duotone < 0.99) {
     let fill = s01 * (1.0 - P.lineOnly * P.line);
-    let e = edge * P.line;
+    let e = edge * P.line * select(1.0, 0.4, (flags & FLAG_COCKPIT) != 0u && (F.flags & 8u) == 0u);
     s01 = mix(fill, max(fill, P.lineLum * (0.45 + 0.55 * exp(-dist * 0.02))), e);
     if (e > 0.5 && P.lineRamp >= 0.0) { ramp = u32(P.lineRamp); }
   }
   if (P.duotone > 0.0) {
     // Ink and paper. Lines are always paper; fills use a short halftone range so shapes stay solid.
-    let tonal = smoothstep(0.20, 0.80, s01);
+    let burn = saturate(P.flood * 2.6 - length((v.uv - vec2f(0.5, 0.42)) * vec2f(1.5, 1.0)) * 1.3);
+    let tonal = max(smoothstep(0.20, 0.80, s01), burn);
+    if (burn > 0.5) { edge = 0.0; }
     let on = select(0.0, 1.0, tonal > th * 0.8 + 0.1);
-    s01 = mix(s01, max(on, step(0.5, edge)), P.duotone);
+    // Lines are paper on ink, and ink on paper.
+    let line = step(0.5, edge);
+    s01 = mix(s01, select(on, select(1.0, 0.0, tonal > 0.55), line > 0.5), P.duotone);
     if (P.duotone > 0.99) { return Quant(vec2u(ramp * 16u + select(0u, 15u, s01 > 0.5), 0u)); }
   }
 
@@ -153,6 +173,11 @@ struct Quant { @location(0) index: vec2u }
   var g = select(0u, 1u, alt);
   if ((flags & FLAG_GLASS) != 0u) { g |= 2u; }
   if ((flags & FLAG_COCKPIT) != 0u) { g |= 4u; }
+  if (P.pack > 0.5) { // two worlds, one byte: this one in the high four bits, the other in the low four
+    let other = tone(textureLoad(lumTexB, p, 0).r);
+    let low = u32(clamp(floor(other * 15.0 + mix(0.5, th, P.dither)), 0.0, 15.0));
+    return Quant(vec2u(shade * 16u + select(low, shade, (flags & FLAG_COCKPIT) != 0u), g & 6u)); // the cockpit is the same in both
+  }
   return Quant(vec2u(ramp * 16u + shade, g));
 }
 
