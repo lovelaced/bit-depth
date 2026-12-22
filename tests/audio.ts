@@ -31,12 +31,14 @@ const rms = (x: Float32Array, y: Float32Array, from: number, to: number): number
 function weaponTests(add: Add): void {
   /** What a marker must produce: how many shots, and when each one lands, in sixteenths. */
   const plan: Record<string, (m: Marker) => number[]> = {
-    arm: () => [0], beam: () => [0], charge: () => [0], plasma: () => [0], plasmaburst: () => [0], watch: () => [0], slow: () => [0], target: () => [0], shotdown: () => [0],
+    arm: () => [0], beam: () => [0], charge: () => [0], plasma: () => [0], plasmaburst: () => [0], watch: () => [0], slow: () => [0], target: () => [0], shotdown: () => [0], lock: () => [0],
     laser: (m) => Array.from({ length: Math.round(m.dur * 16) }, (_, i) => i),
     salvo: (m) => Array.from({ length: m.value }, (_, i) => (i * m.dur * 16) / m.value),
     // These three are played on other buses.
     eyes: () => [0], dive: () => [0], nest: () => [0],
   };
+  /** Markers whose sound goes by another name. (`lock` was already the access doors.) */
+  const alias: Record<string, string> = { lock: 'clamp' };
   const missing: string[] = [];
   const silent: string[] = [];
   const late: string[] = [];
@@ -51,10 +53,11 @@ function weaponTests(add: Add): void {
     for (let i = 0; i < n; i++) if (Math.abs(b.L[i]) + Math.abs(b.R[i]) > 0.01) { delay = i / SAMPLE_RATE; break; }
     return { level, delay };
   };
-  for (const [kind, when] of Object.entries(plan)) {
+  for (const [mark, when] of Object.entries(plan)) {
+    const kind = alias[mark] ?? mark;
     const direct = !['eyes', 'dive', 'nest'].includes(kind);
-    const list = markers(kind as Marker['kind']);
-    if (!list.length) missing.push(`no ${kind} markers at all`);
+    const list = markers(mark as Marker['kind']);
+    if (!list.length) missing.push(`no ${mark} markers at all`);
     for (const m of list) {
       marks++;
       for (const step of when(m)) {
@@ -70,7 +73,7 @@ function weaponTests(add: Add): void {
         const { level, delay } = solo(e, kind === 'charge' ? m.dur * 1.5 : 0.25);
         if (level < -40) silent.push(name);
         else if (kind !== 'charge' && delay > 0.005) late.push(`${name} by ${(delay * 1000).toFixed(0)} ms`);
-        else if (kind !== 'charge' && Math.abs(heardVel(level) - (e.heard ?? e.vel)) > 0.15) off.push(`${name} says ${(e.heard ?? e.vel).toFixed(2)}, sounds like ${heardVel(level).toFixed(2)}`);
+        else if (kind !== 'charge' && !(Math.abs(heardVel(level) - (e.heard ?? e.vel)) <= 0.15)) off.push(`${name} says ${(e.heard ?? e.vel).toFixed(2)}, sounds like ${heardVel(level).toFixed(2)}`);
       }
     }
   }
@@ -81,6 +84,21 @@ function weaponTests(add: Add): void {
   add('Every weapon is heard', missing.length === 0 && silent.length === 0, `${marks} markers, ${shots} shots, ${missing.length} missing, ${silent.length} silent${some([...missing, ...silent])}`);
   add('Weapons are on time', late.length === 0, `${late.length} start more than 5 ms after their marker${some(late)}`);
   add('Lane velocity matches loudness', off.length === 0, `${off.length} shots off by more than 0.15${some(off)}`);
+}
+
+/** The map folds into our ship: six slams, each louder than the last, then a held breath, then power. */
+function mapTests(add: Add, L: Float32Array, R: Float32Array): void {
+  const slams = markers('lock').sort((a, b) => a.bar - b.bar);
+  const level = (a: number, b: number): number => rms(L, R, Math.round(a * BAR_SAMPLES), Math.round(b * BAR_SAMPLES));
+  const mixed = slams.map((m) => level(m.bar, m.bar + 0.04));
+  const lift = slams.map((m, i) => mixed[i] - level(m.bar - 0.03, m.bar));
+  add('The map locks grow', mixed.length === 6 && mixed.every((x, i) => i === 0 || x > mixed[i - 1]) && Math.min(...lift) > 2,
+    `${mixed.map((x) => x.toFixed(1)).join(', ')} dB in the mix, tail to nose, each at least ${Math.min(...lift).toFixed(1)} dB above what came before it`);
+  const last = level(91.3125, 91.4), hush = level(91.6, 91.95), power = level(92, 92.25);
+  add('A breath before the power-up', last - hush > 6 && power - hush > 6, `${(last - hush).toFixed(1)} dB down after the last lock, ${(power - hush).toFixed(1)} dB back up on 92`);
+  const cut = (a: number, b: number): [Float32Array, Float32Array] => [L.subarray(a * BAR_SAMPLES, b * BAR_SAMPLES), R.subarray(a * BAR_SAMPLES, b * BAR_SAMPLES)];
+  const map = integrated(...cut(88, 96)), boss = integrated(...cut(104, 152)), peak = integrated(...cut(90.75, 91.4));
+  add('The map stays below the boss', boss - map > 1.5 && peak < boss, `map ${map.toFixed(1)}, its slams ${peak.toFixed(1)}, boss ${boss.toFixed(1)} LUFS`);
 }
 
 /** Bullet time must slow everything but the beat, and let go on the exact sample. */
@@ -196,6 +214,7 @@ export async function run(): Promise<Result[]> {
   ];
   add('Pickups and access doors', missing.length === 0, `${markers('pickup').length} pickups and ${markers('door').filter((k) => k.value > 1).length} access doors, ${missing.length} without a sound`);
   weaponTests(add);
+  mapTests(add, L, R);
   bulletTests(add, L, R, envelopes);
   add('Envelopes', Object.values(envelopes).every((e) => e.length >= 720), `${Object.keys(envelopes).length} buses at 120 values per second`);
 

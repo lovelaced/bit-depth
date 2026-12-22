@@ -26,6 +26,8 @@ const KINDS = [
   'armlock',
   // The warship's guns hit our missile in flight.
   'shotdown',
+  // The map winds into a cable, and its sections clamp onto our hull (the `lock` markers).
+  'winding', 'clamp',
 ] as const;
 export const FX = {
   ...(Object.fromEntries(KINDS.map((k, i) => [k, i + 1])) as Record<(typeof KINDS)[number], number>),

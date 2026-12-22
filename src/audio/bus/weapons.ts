@@ -1,4 +1,5 @@
-// Everything the warship fires, plus our own missiles during the fight.
+// Everything the warship fires, plus our own missiles during the fight, and the six slams that
+// build our ship on the map.
 // This bus joins the mix after the folded bars, so a shot is always heard exactly on its marker.
 import { score } from '../../score/index.ts';
 import { song, type SongFx, type Style } from '../../score/song.ts';
@@ -222,6 +223,45 @@ function swarm(kit: Kit, e: SongFx): void {
   if (!plain) kit.air(t + 0.02, e.dur, (_, u) => 3000 - 1500 * u, 1.4, (_, u) => 0.09 * v * (1 - u), { pan: (_, u) => pan * (1 - 1.6 * u), wet });
 }
 
+/** The mine twisting into a cable: strands that slip and catch, faster and tighter up to the first slam. */
+function winding(kit: Kit, e: SongFx): void {
+  const { t, dur: d, vel: v, note = 51 } = e;
+  // Slip and catch, from eight to forty a second.
+  const slips = (x: number): number => 8 * x + (16 * x * x) / d;
+  // It lets go 40 ms early: a gap you do not notice, but the first slam does.
+  const hold = (u: number): number => 1 - smooth(0.9, 0.955, u);
+  const grip = (x: number): number => Math.exp(-(slips(x) - Math.floor(slips(x))) * 3.2);
+  for (const s of [-1, 1]) {
+    kit.tone(t, d, (x, u) => mtof(note - 12) * 2 ** (u ** 1.6 + s * 0.012) * (1 + 0.02 * grip(x)), (x, u) => 0.17 * v * hold(u) * (0.12 + 0.88 * u ** 1.5) * (0.35 + 0.65 * grip(x)),
+      { shape: 1, push: 3, lp: (_, u) => 320 + 2300 * u * u, pan: (_, u) => s * 0.85 * (1 - u) * Math.cos(u * 9), wet: 0.18 });
+    kit.air(t, d, (x, u) => 700 + 2600 * u + 500 * grip(x), 5, (x, u) => 0.5 * v * hold(u) * u ** 1.3 * grip(x), { push: 1.8, pan: (_, u) => s * 0.9 * (1 - u) * Math.cos(u * 9 + 1), wet: 0.25 });
+  }
+  // Steel under load starts to sing on the note the first slam lands on.
+  kit.tone(t, d, (_, u) => mtof(note + 24) * 2 ** ((-5 * (1 - u) ** 1.4) / 12), (x, u) => 0.07 * v * hold(u) * u ** 2.2 * (0.6 + 0.4 * grip(x)), { fm: [1.41, 0.3], wet: 0.4 });
+}
+
+/** A section of corridor clamps onto the hull. value 1..6: every one heavier and brighter, the last one final. */
+function clampDown(kit: Kit, e: SongFx): void {
+  const { t, vel: v, value: k, pan, note = 75 } = e;
+  const b = (k - 1) / 5;
+  const last = k === 6;
+  const ring = last ? 0.34 : 0.16 + 0.1 * b; // choked, so the gap before the power-up stays empty
+  kit.boom(t, 150 + 90 * b, 66 - 20 * b, 0.045 + 0.03 * b + (last ? 0.03 : 0), (0.5 + 0.35 * b) * v, 0.06, 2 + 1.2 * b);
+  kit.hit(t, 'door', note - 36, (0.42 + 0.2 * b) * v, pan * 0.5, 0.14, ring * 1.3);
+  kit.hit(t, 'clank', note - 12, (0.26 + 0.1 * b) * v, pan, 0.18, ring);
+  kit.hit(t + 0.002, 'anvil', note, (0.07 + 0.2 * b) * v, pan, 0.2, ring);
+  kit.air(t, 0.12, (x) => (2200 + 4600 * b) * Math.exp(-x / 0.03) + 500, 0.8, (x) => (0.7 + 0.35 * b) * v * Math.exp(-x / (0.012 + 0.012 * b)), { push: 2.4, pan: () => pan, wet: 0.14 });
+  // The bolts behind it, a moment later.
+  kit.hit(t + 0.026, 'rail', note, 0.24 * v, pan * 1.2, 0.2, 0.1);
+  if (last) {
+    // Locked. The whole hull answers from both sides at once.
+    kit.hit(t, 'gong', note - 24, 0.4 * v, 0, 0.2, ring);
+    kit.hit(t + 0.004, 'door', note - 31, 0.4 * v, -0.6, 0.2, ring);
+    kit.hit(t + 0.052, 'anvil', note - 12, 0.3 * v, -0.4, 0.2, 0.2);
+    kit.boom(t + 0.052, 190, 41, 0.05, 0.4 * v, 0.05, 2.6);
+  }
+}
+
 /** Our missile caught in flight: a dry crack high above the bolts, then sparks. Nothing heavy, it never arrived. */
 function shotDown(kit: Kit, e: SongFx): void {
   const { t, vel: v, pan } = e;
@@ -273,6 +313,8 @@ function play(kit: Kit, e: SongFx): void {
     case 'missile': kit.missile(e); break;
     case 'watch': watch(kit, e); break;
     case 'shotdown': shotDown(kit, e); break;
+    case 'winding': winding(kit, e); break;
+    case 'clamp': clampDown(kit, e); break;
     case 'slow': brake(kit, e); break;
     case 'target':
       // Two short tones a fifth apart. The song places the ticks closer and closer together.

@@ -288,16 +288,19 @@ function build(): Song {
   hit(87.5, 0, 'crash', 0.7, 0, 0.6);
   // The automap: phosphor blips that turn out to be drawing our own ship.
   const net = ['D5', 'A5', 'Eb5', 'G5', 'D6', 'C6', 'Bb5', 'A5'].map(n);
+  // After the last slam everything holds its breath until the ship powers up on 92.
+  const HUSH = 91.4;
   for (let b = 88; b < 92; b++) {
     for (let p = 0; p < 16; p++) {
       const on = b < 90 ? p % 3 === 0 : p % 2 === 0 || p % 5 === 0;
-      if (on) lead(b, p, 1.2, net[(p * 5 + b * 3) % 8], 'blip', 0.3 + 0.2 * rng.uni(), (p % 7) / 7);
+      const vel = on ? 0.3 + 0.2 * rng.uni() : 0;
+      if (on && b + p / 16 < HUSH) lead(b, p, 1.2, net[(p * 5 + b * 3) % 8], 'blip', vel, (p % 7) / 7);
     }
-    for (const p of [0, 8]) hit(b, p, 'tick', 0.4, 0, 0.7);
-    sub(b, 0, 15, 'D1', 0.55);
+    for (const p of [0, 8]) if (b + p / 16 < HUSH) hit(b, p, 'tick', 0.4, 0, 0.7);
+    // The sub leaves before the slams, which bring their own low end.
+    if (b < 91) sub(b, 0, b === 90 ? 11 : 15, 'D1', 0.55);
   }
-  chord(90, 0, 32, 'D3 A3 Eb4', 'choir', 0.45, 0.2);
-  fx(91.5, 'suck', 0.5, 0.9);
+  chord(90, 0, 21, 'D3 A3 Eb4', 'choir', 0.45, 0.2);
   // It powers up, we go in through its canopy, and there is another one inside. And another.
   for (const m of markers('eyes')) { fx(m.bar, 'eyes', 1, 1); chord(m.bar, 0, 32, 'D3 A3 D4 G4 A4', 'grid', 1, 0.6); sub(m.bar, 0, 15.5, 'D1', 0.8); }
   for (const m of markers('dive')) { s.fx.push({ t: st(m.bar), dur: steps(m.dur * 16), kind: 'dive', vel: 1, value: m.value, pan: 0, heard: 0.25 }); sub(m.bar, 0, 15.5, 'D1', 0.9, 'F1'); }
@@ -431,12 +434,13 @@ function build(): Song {
   const style = (bar: number): Style => (bar < 128 ? 'raw' : bar < 134 ? 'fold' : bar < 140 ? 'slam' : bar < 144 ? 'flat' : 'vector');
   /** Level of each weapon at full velocity, in dB, measured from the dry sound. */
   const LOUD: Record<string, number> = {
-    arm: -8, beam: -14, watch: -3.6, slow: -10.7, charge: -40, plasma: -1.5, plasmahit: -2.5,
+    arm: -8, beam: -14, winding: -30, watch: -3.6, slow: -10.7, charge: -40, plasma: -1.5, plasmahit: -2.5,
     plasmaburst: -3.8, salvo: -11.3, target: -13.2, missile: -7.6, shotdown: -6.6,
   };
   const fire = (bar: number, step: number, kind: string, dur: number, vel: number, value: number, o: Partial<SongFx> = {}): void => {
     const loud = kind === 'laser' ? (value === 3 ? -8.3 : -10.8) : kind === 'armlock' ? 1.7 * value - 7 : LOUD[kind];
-    s.fx.push({ t: st(bar, step), dur, kind, vel, value, pan: 0, direct: true, style: style(bar), heard: heardVel(loud + 20 * Math.log10(vel)), ...o });
+    if (loud === undefined && o.heard === undefined) throw new Error(`No loudness for "${kind}"`);
+    s.fx.push({ t: st(bar, step), dur, kind, vel, value, pan: 0, direct: true, style: style(bar), heard: o.heard ?? heardVel(loud + 20 * Math.log10(vel)), ...o });
   };
   /**
    * One line per burst, in scale steps above D. "!" marks the shots that hit hardest: mostly
@@ -509,6 +513,15 @@ function build(): Song {
       p += u < 1 / 3 - 1e-9 ? 4 : u < 2 / 3 - 1e-9 ? 2 : u < 5 / 6 - 1e-9 ? 1 : 0.5;
     }
   }
+  // The map becomes a cable, and the cable becomes our ship, from tail (left) to nose (right).
+  const slams = markers('lock').sort((a, b) => a.bar - b.bar);
+  /** Each slam is tuned to the lead note it lands on. */
+  const under = (bar: number): number => s.leads.find((e) => Math.abs(e.t - st(bar)) < 1e-6)?.note ?? n('D5');
+  if (slams.length) fire(90.2, 0, 'winding', steps((slams[0].bar - 90.2) * 16), 0.9, 1, { note: under(slams[0].bar) - 24 });
+  // Levels set by what comes out of the finished mix, where a low note counts for more than a high one.
+  const WEIGHT = [0.52, 0.6, 0.8, 0.7, 1.3, 1.45];
+  const HEARD = [0.52, 0.66, 0.75, 0.82, 0.93, 1];
+  for (const m of slams) fire(m.bar, 0, 'clamp', steps(2), WEIGHT[m.value - 1] ?? 1, m.value, { note: under(m.bar), pan: -0.75 + (1.5 * (m.value - 1)) / 5, heard: HEARD[m.value - 1] ?? 1 });
   for (const m of markers('shotdown')) fire(m.bar, 0, 'shotdown', steps(5), 0.5, m.value, { pan: 0.5 });
   for (const m of markers('missile')) if (m.bar > 104) fire(m.bar, 0, 'missile', steps(m.bar >= 148 ? 24 : 12), 0.8, 1, { pan: m.bar % 4 < 2 ? -0.4 : 0.4 });
 
