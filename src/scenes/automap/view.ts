@@ -1,6 +1,6 @@
 // When things happen on the map, and where its camera is. Pure functions of song time.
 // The small display and the full-screen scene use the same camera, so one can become the other.
-import { add, clamp, lookAt, mix, mul, mulB, norm, smooth, smoother, sub, xform, ypr } from '../../engine/math.ts';
+import { add, clamp, invB, lookAt, mix, mul, mulB, norm, smooth, smoother, sub, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import type { FrameState } from '../../engine/types.ts';
 import { BAR } from '../../timeline.ts';
@@ -8,12 +8,10 @@ import type { MineWorld } from '../../world/route.ts';
 import { MOUTH, ORIGIN } from '../../world/route.ts';
 import { curveAt } from '../../world/flight.ts';
 import { distanceAtBar, metersToMouth } from '../../world/speed.ts';
-import { camera as arenaCamera, shipPose, worldBar } from '../arena/choreo.ts';
-import { SHIP } from '../../meshes/ship.ts';
 import { slerpB } from '../arena/tracks.ts';
-import { PUPIL_Z } from './chart.ts';
 import type { Chart } from './chart.ts';
-import type { Look } from './fold.ts';
+import { DIVE, LAND, NEST_FOV, PASS, POWER, heroFov, heroPose, overview, OVER_FAR, reach } from './nest.ts';
+import type { Pose } from './nest.ts';
 
 /** Bars. */
 export const AT = {
@@ -22,12 +20,12 @@ export const AT = {
   inside: 89.25, // the glass fills the view
   whole: 90.1, // the whole mine is in view
   fold0: 90.2, // corridors start to unroll
-  fold1: 91.1, // a sleeping face
-  eyes: 92,
-  dive: 94,
-  pupil: 94.85, // we pass the pupil
-  arena: 95.3, // the reactor chamber takes over the drawing
-  land: 96,
+  fold1: 91.4, // our own ship
+  power: POWER, // its engines light
+  dive: DIVE, // we swing around to its canopy
+  through: PASS[0], // the first screen
+  arena: PASS[PASS.length - 1], // the last screen: the reactor scene takes over the drawing
+  land: LAND,
 } as const;
 
 export interface Shot {
@@ -41,51 +39,8 @@ export interface Shot {
 }
 const rad = (d: number): number => (d * Math.PI) / 180;
 
-/** Distance from which the face fills the height of the frame. */
-export const FACE_DIST = 372;
-const FACE_FOV = rad(80);
-
-// ---- The dive ---------------------------------------------------------------------------------------
-// Distance still to fly, measured from the reactor scene's own camera path. It starts and ends at rest
-// relative to that path, so position, direction and speed all agree on bar 96.
-const DIVE: readonly (readonly [number, number])[] = [[94, 1], [94.3, 0.95], [94.6, 0.66], [AT.pupil, 0.263], [95.05, 0.095], [AT.arena, 0.0146], [95.6, 0.0018], [96, 0]];
-function diveLeft(b: number): number {
-  if (b <= AT.dive) return 1;
-  if (b >= AT.land) return 0;
-  // Monotone cubic through the keys.
-  const k = DIVE;
-  let i = 0;
-  while (i < k.length - 2 && b >= k[i + 1][0]) i++;
-  const slope = (j: number): number => {
-    if (j <= 0 || j >= k.length - 1) return 0;
-    const d0 = (k[j][1] - k[j - 1][1]) / (k[j][0] - k[j - 1][0]);
-    const d1 = (k[j + 1][1] - k[j][1]) / (k[j + 1][0] - k[j][0]);
-    return (2 * d0 * d1) / (d0 + d1 || 1);
-  };
-  const h = k[i + 1][0] - k[i][0];
-  const t = (b - k[i][0]) / h;
-  const t2 = t * t, t3 = t2 * t;
-  return (2 * t3 - 3 * t2 + 1) * k[i][1] + (t3 - 2 * t2 + t) * h * slope(i) + (-2 * t3 + 3 * t2) * k[i + 1][1] + (t3 - t2) * h * slope(i + 1);
-}
-
-/** The route's state on the map: how far it has folded and what the eyes do. */
-export function mapPose(bar: number, calm: boolean): { fold: number; look: Look } {
-  const fold = smooth(AT.fold0, AT.fold1 - 0.02, bar);
-  // The lids part a little, stick, then snap open.
-  const crack = 0.12 * smooth(91.86, 92, bar);
-  const x = (bar - AT.eyes) * BAR;
-  const snap = x <= 0 ? 0 : calm ? smooth(0, 0.8, x) : 1 - Math.exp(-9 * x) * Math.cos(11 * x);
-  const open = Math.max(crack, Math.min(1.12, mix(crack, 1, snap)));
-  // They open looking past us. A beat later they find us.
-  const found = smoother(92.44, 92.53, bar);
-  return {
-    fold,
-    look: {
-      open: bar < 91.8 ? 0 : open, gazeX: 0.085 * (1 - found), gazeY: -0.02 * (1 - found),
-      dilate: 1 + 0.25 * smooth(92.5, 92.75, bar) + 0.2 * smooth(94, 94.7, bar),
-    },
-  };
-}
+/** How far the mine has folded into the ship, 0 to 1. */
+export const foldAt = (bar: number): number => mix(smooth(AT.fold0, AT.fold1, bar), clamp((bar - AT.fold0) / (AT.fold1 - AT.fold0)), 0.5);
 
 export class MapCamera {
   private w: MineWorld;
@@ -132,68 +87,44 @@ export class MapCamera {
 
   /** The whole mine, turning. We look along it, so the near corridors are large and the first ones far away. */
   private overview(bar: number): Shot {
-    const basis = ypr(-0.98 + 0.3 * (bar - 89.6), -0.2);
-    const d = 760;
-    return { pos: sub(this.overAt(), mul(basis.f, d)), basis, fovX: FACE_FOV, near: 200, far: 1500, dim: 0.34 };
+    const { pos, basis } = overview(bar);
+    return { pos: add(this.c.center, pos), basis, fovX: NEST_FOV, near: 200, far: 1500, dim: 0.34 };
   }
-  private overAt(): V3 {
-    return add(this.c.center, [480, -195, 0]);
-  }
-
-  /** Straight on, with a slow sway so the relief shows. */
-  private portrait(bar: number, calm: boolean): Shot {
-    const still = 1 - smooth(91.4, 92.4, bar) * 0.75;
-    const sway = calm ? 0.5 : 1;
-    const T = bar * BAR;
-    const yaw = 0.16 * still * sway * Math.sin((bar - 91.1) * 1.6 - 0.6);
-    const pitch = 0.05 * still * sway * Math.sin(T * 0.7 + 0.5);
-    const push = 1 - 0.05 * smooth(92.4, 94, bar);
-    const basis = ypr(yaw, pitch);
-    const d = FACE_DIST * push;
-    const p = sub(this.c.center, mul(basis.f, d));
-    return { pos: p, basis, fovX: FACE_FOV, near: d * 0.86, far: d * 1.35, dim: 0.3 };
+  private overAt(bar: number): V3 {
+    const { pos, basis } = overview(bar);
+    return add(this.c.center, add(pos, mul(basis.f, OVER_FAR)));
   }
 
-  /** Bars 4 to 96 of the way in. `s` is the outer view's state while there is one. */
-  shot(bar: number, s: FrameState | null, calm: boolean): Shot {
+  /** Bars 4 to 90.2 of the way in. `s` is the outer view's state while there is one. */
+  shot(bar: number, s: FrameState | null): Shot {
     const from = AT.inside - 0.1;
-    if (bar < from) return this.orbit(bar, this.ship(bar, s).pos);
-    if (bar < 91.25) {
-      const ship = this.ship(bar, s).pos;
-      const whole = this.overview(bar);
-      // Out through the corridors until the whole mine is in view...
-      const k = smoother(from, AT.whole, bar);
-      const a = travel(this.orbit(bar, ship), ship, whole, this.overAt(), k, k);
-      if (bar < AT.fold0) return a;
-      // ...then hold it at that size while it folds up.
-      const j = smoother(AT.fold0, 91.25, bar);
-      return travel(a, this.overAt(), this.portrait(bar, calm), this.c.center, j, j);
-    }
-    const p = this.portrait(bar, calm);
-    if (bar < AT.dive) return p;
-    return this.dive(bar, calm);
+    const ship = this.ship(bar, s).pos;
+    const orbit = this.orbit(bar, ship);
+    if (bar < from) return orbit;
+    // Out through the corridors until the whole mine is in view.
+    const k = smoother(from, AT.whole, bar);
+    return travel(orbit, ship, this.overview(bar), this.overAt(bar), k, k);
   }
 
-  dive(bar: number, calm: boolean): Shot {
-    const start = this.portrait(AT.dive, calm);
-    const arena = arenaSeat(bar);
-    const arena0 = arenaSeat(AT.dive);
-    const left = diveLeft(bar);
-    // Depth runs along the reactor's own path plus what is left of the dive. The sideways part closes
-    // faster than the distance to the pupil, so the last stretch is straight down the middle.
-    const z = arena.pos[2] + (start.pos[2] - arena0.pos[2]) * left;
-    const run = clamp((PUPIL_Z - z) / (PUPIL_Z - start.pos[2]));
-    const side = run ** 1.7;
-    const pos: V3 = [mix(arena.pos[0], start.pos[0], side), mix(arena.pos[1], start.pos[1], side), z];
-    // The eyes drift with the last of the sway, so aim at the pupil first and at the reactor after it.
-    const aim = lookAt(pos, [0, 0, Math.max(PUPIL_Z + 60, z + 60)]);
-    const b1 = slerpB(start.basis, aim, smooth(1, 0.72, run));
-    const basis = slerpB(b1, arena.basis, smoother(AT.pupil - 0.1, AT.arena, bar));
-    const near = Math.max(8, (PUPIL_Z - z) * 0.86);
-    return {
-      pos, basis, fovX: mix(start.fovX, rad(arena.fov), smooth(94, AT.arena, bar)),
-      near, far: near + mix(180, 60, smooth(94, 94.8, bar)), dim: 0.3,
+  /** Bars 90.2 to 94, while the mine folds up and after: the camera in map space, close to the new ship. */
+  folding(bar: number): Shot {
+    const { ship } = this.c;
+    const p = heroPose(bar);
+    const m = ship.scale;
+    const r = Math.hypot(...p.pos);
+    const hero: Shot = {
+      pos: add(ship.at, xform(ship.basis, mul(p.pos, m))), basis: mulB(ship.basis, p.basis), fovX: heroFov(bar),
+      near: (r - 2.4) * m, far: (r + 4.6) * m, dim: 0.3,
     };
+    // First the corridors let go, then we move in.
+    const k = smoother(AT.fold0 + 0.12, AT.fold1 + 0.1, bar);
+    return k >= 1 ? hero : travel(this.shot(bar, null), this.overAt(bar), hero, add(hero.pos, mul(hero.basis.f, reach(bar, 0) * m)), k, k);
+  }
+  /** The same camera in the space of the ship. */
+  aboard(shot: Shot): Pose {
+    const { ship } = this.c;
+    const back = invB(ship.basis);
+    return { pos: mul(xform(back, sub(shot.pos, ship.at)), 1 / ship.scale), basis: mulB(back, shot.basis) };
   }
 
   // ---- The way out ----------------------------------------------------------------------------------
@@ -225,12 +156,6 @@ function travel(a: Shot, fa: V3, b: Shot, fb: V3, k: number, turn: number): Shot
   const at: V3 = [mix(fa[0], fb[0], w), mix(fa[1], fb[1], w), mix(fa[2], fb[2], w)];
   const basis = slerpB(a.basis, b.basis, turn);
   return { pos: sub(at, mul(basis.f, d)), basis, fovX: mix(a.fovX, b.fovX, k), near: mix(a.near, b.near, k), far: mix(a.far, b.far, k), dim: mix(a.dim, b.dim, k) };
-}
-
-/** The pilot's eye in the reactor scene. */
-function arenaSeat(bar: number): { pos: V3; basis: Basis; fov: number } {
-  const c = arenaCamera(bar);
-  return { pos: add(c.pos, xform(shipPose(worldBar(bar)).basis, SHIP.eye)), basis: c.basis, fov: c.fov };
 }
 
 /** Route distance of the ship on the way in, for revealing the map. */

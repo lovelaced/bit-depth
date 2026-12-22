@@ -1,12 +1,12 @@
-// The picture on the cockpit's map display, and the same picture full screen in bars 89 to 95.
+// The picture on the cockpit's map display, and the same picture full screen from bar 89.25 to 94.
 // Red holds brightness, green holds ramp / 15, blue holds glow (only the full-screen scene uses it).
 import type { Gpu } from '../../gpu/device.ts';
 import { shader } from '../../gpu/shader.ts';
-import { add, clamp, mix, mul, smooth, xform, xformInv } from '../../engine/math.ts';
+import { IDENT, add, clamp, mix, mul, smooth, xform, xformInv } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import type { FrameState } from '../../engine/types.ts';
-import { COCKPIT_GLASS } from '../../meshes/cockpit.ts';
+import { COCKPIT_GLASS } from '../../meshes/cockpit_model.ts';
 import type { CockpitView } from '../../meshes/cockpit.ts';
 import { SHIP } from '../../meshes/ship.ts';
 import { score } from '../../score/index.ts';
@@ -15,10 +15,14 @@ import { MOUTH } from '../../world/route.ts';
 import type { MineWorld } from '../../world/route.ts';
 import { metersToMouth } from '../../world/speed.ts';
 import { cells, wallPoint } from '../arena/cells.ts';
-import { RUN, buildChart, shaft } from './chart.ts';
+import { RUN, buildChart } from './chart.ts';
 import type { Chart } from './chart.ts';
 import { Folder } from './fold.ts';
-import { AT, MapCamera, mapPose, travelled } from './view.ts';
+import { UNIT, compose, inverse, levels, placed, reach } from './nest.ts';
+import type { Mat, Window } from './nest.ts';
+import { plainShip } from './wires.ts';
+import { VERTEX_LAYOUT } from '../../meshes/mesh.ts';
+import { AT, MapCamera, foldAt, travelled } from './view.ts';
 import type { Shot } from './view.ts';
 
 const MAX_LINES = 6000;
@@ -44,15 +48,22 @@ export class MapDisplay {
   private world: MineWorld;
   private folder: Folder;
   private depth: GPUTextureView;
+  private hullDepth: GPUTextureView;
+  private hullPipe!: GPURenderPipeline;
+  private hull: { vb: GPUBuffer; n: number };
   private pipe!: GPURenderPipeline;
   private group!: GPUBindGroup;
+  private hullGroup!: GPUBindGroup;
   private lineBuf: GPUBuffer;
   private viewBuf: GPUBuffer;
   private L = new Float32Array(MAX_LINES * LINE_FLOATS);
-  private u = new Float32Array(24);
+  private u = new Float32Array(40);
   private hot: Float32Array;
-  private shaftBox: Float32Array;
-  private shaftN: number;
+  /** Map space to view space while the mine folds. Null when the line shader does it. */
+  private toView: Mat | null = null;
+  /** The view through the folded ship's own screen. Corridors behind it are left out. */
+  private hole: Window | null = null;
+  private fromShip: Mat;
   private escBox: Float32Array;
   private escS: Float32Array;
   private escDoor: Int8Array;
@@ -72,6 +83,11 @@ export class MapDisplay {
     });
     this.view = this.texture.createView();
     this.depth = d.createTexture({ label: 'map brightness', size: [w, h], format: 'depth16unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT }).createView();
+    // The body of the folded ship: only its distances, so lines behind it can be dimmed.
+    this.hullDepth = d.createTexture({ label: 'map hull', size: [w, h], format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }).createView();
+    const body = plainShip();
+    this.hull = { n: body.count, vb: d.createBuffer({ label: 'map hull', size: body.vertices.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }) };
+    gpu.queue.writeBuffer(this.hull.vb, 0, body.vertices);
     this.lineBuf = d.createBuffer({ label: 'map lines', size: this.L.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.viewBuf = d.createBuffer({ label: 'map view', size: this.u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.chart = buildChart(world);
@@ -79,14 +95,9 @@ export class MapDisplay {
     this.camera = new MapCamera(world, this.chart);
     this.hot = new Float32Array(this.chart.tubes.length);
 
-    // The access shaft behind the left pupil, and the way out, never fold: their corners are fixed.
-    const parts = shaft(world);
-    this.shaftN = parts.length;
-    this.shaftBox = new Float32Array(parts.length * 24);
-    parts.forEach(({ seg, z0, z1, s0, s1 }, i) => {
-      seg.entry.forEach((p, c) => this.shaftBox.set([p[0] * s0, p[1] * s0, z0], i * 24 + c * 3));
-      seg.exit.forEach((p, c) => this.shaftBox.set([p[0] * s1, p[1] * s1, z1], i * 24 + 12 + c * 3));
-    });
+    const { ship } = this.chart;
+    this.fromShip = inverse(placed(ship.at, ship.basis, ship.scale));
+    // The way out never folds: its corners are fixed.
     const esc = world.escape;
     this.escBox = new Float32Array(esc.length * 24);
     this.escS = new Float32Array(esc.length);
@@ -119,13 +130,23 @@ export class MapDisplay {
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
       ],
     });
-    self.group = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: self.viewBuf } }, { binding: 1, resource: { buffer: self.lineBuf } }] });
+    self.group = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: self.viewBuf } }, { binding: 1, resource: { buffer: self.lineBuf } }, { binding: 2, resource: self.hullDepth }] });
+    // The hull pass writes the texture the lines read, so its layout leaves that out.
+    const bare = d.createBindGroupLayout({ label: 'map hull', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }] });
+    self.hullGroup = d.createBindGroup({ layout: bare, entries: [{ binding: 0, resource: { buffer: self.viewBuf } }] });
+    self.hullPipe = await d.createRenderPipelineAsync({
+      label: 'map hull', layout: d.createPipelineLayout({ bindGroupLayouts: [bare] }),
+      vertex: { module, entryPoint: 'vsHull', buffers: [VERTEX_LAYOUT] },
+      primitive: { cullMode: 'none' },
+      depthStencil: { format: 'depth32float', depthCompare: 'greater', depthWriteEnabled: true },
+    });
     self.pipe = await d.createRenderPipelineAsync({
       label: 'map lines',
       layout: d.createPipelineLayout({ bindGroupLayouts: [layout] }),
-      vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] },
+      vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
       primitive: { topology: 'triangle-strip' },
       depthStencil: { format: 'depth16unorm', depthCompare: 'greater', depthWriteEnabled: true },
     });
@@ -139,10 +160,13 @@ export class MapDisplay {
   render(enc: GPUCommandEncoder, t: number, s: FrameState, cockpit: CockpitView, inner: boolean): void {
     const bar = t / BAR;
     this.count = 0;
+    this.toView = this.hole = null;
     let shot: Shot | null = null;
     let power = 1;
     let texels = 1; // display pixels per screen pixel
     let spot: { x: number; y: number } | null = null;
+    let body: Mat | null = null; // the ship's hull hides lines by this share
+    let dimmed = 0;
     if (!inner && (bar < AT.lean + 3 || (bar >= 96 && bar < 105.5) || bar >= 151)) {
       // The arena seats its cockpit only when it draws, so work out the same seat from the ship.
       const seated = bar < 96 || bar >= 151.9;
@@ -152,17 +176,27 @@ export class MapDisplay {
     }
     if (bar < 0.001 + AT.wake || bar >= 176) {
       if (spot) this.pixel(spot, 1, RAMP.PHOSPHOR);
-    } else if (bar < 96) {
+    } else if (bar < AT.through) {
       power = bar < AT.lean ? cockpit.power : 1;
-      shot = this.camera.shot(bar, s, s.calm);
+      const folding = bar >= AT.fold0;
+      shot = folding ? this.camera.folding(bar) : this.camera.shot(bar, s);
       this.cam = shot.pos;
-      this.mineLines(t, bar, s);
-      const ship = this.camera.ship(bar, s);
-      if (bar < AT.fold1) {
+      if (folding) {
+        const [ship] = levels(bar, this.camera.aboard(shot), 1);
+        this.toView = compose(ship.m, this.fromShip);
+        body = ship.m;
+        dimmed = 0.7 * smooth(AT.fold0 + 0.7, AT.fold1 + 0.1, bar);
+        this.hole = ship.own;
+      }
+      this.mineLines(t, bar);
+      if (bar < AT.fold0 + 0.5) {
+        const ship = this.camera.ship(bar, s);
         const k = smooth(AT.wake + 0.15, AT.wake + 0.8, bar);
         this.marker(ship.pos, ship.basis, shot, k, 1 - smooth(AT.fold0, AT.fold0 + 0.5, bar));
         if (k < 0.6 && spot) this.pixel(spot, 1, RAMP.PHOSPHOR);
       }
+    } else if (bar < 96) {
+      // Inside the ships there is no map any more. NestLayer draws them.
     } else if (bar < 106) {
       power = smooth(96.1, 96.9, bar);
       shot = this.reactorLines(bar, s);
@@ -170,7 +204,12 @@ export class MapDisplay {
       shot = this.escapeLines(t, bar, s);
     }
 
-    const { u, w, h } = this;
+    const { u, w, h, toView } = this;
+    if (shot && toView) {
+      // The lines are in view space already.
+      const k = UNIT / reach(bar, 0) / this.chart.ship.scale;
+      shot = { pos: [0, 0, 0], basis: IDENT, fovX: shot.fovX, near: shot.near * k, far: shot.far * k, dim: shot.dim };
+    }
     if (shot) writeView(u, shot, w, h);
     else u.fill(0, 0, 16);
     u[16] = w;
@@ -180,8 +219,22 @@ export class MapDisplay {
     u[20] = shot?.near ?? 0;
     u[21] = shot?.far ?? 1;
     u[22] = shot?.dim ?? 1;
+    u[23] = toView ? 0.02 : 0.6;
+    if (body) u.set(body, 24);
+    u[36] = dimmed;
     this.gpu.queue.writeBuffer(this.viewBuf, 0, u);
     if (this.count) this.gpu.queue.writeBuffer(this.lineBuf, 0, this.L, 0, this.count * LINE_FLOATS);
+    if (dimmed > 0) {
+      const hull = enc.beginRenderPass({
+        label: 'map hull', colorAttachments: [],
+        depthStencilAttachment: { view: this.hullDepth, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+      });
+      hull.setPipeline(this.hullPipe);
+      hull.setBindGroup(0, this.hullGroup);
+      hull.setVertexBuffer(0, this.hull.vb);
+      hull.draw(this.hull.n);
+      hull.end();
+    }
     const pass = enc.beginRenderPass({
       label: 'map display',
       colorAttachments: [{ view: this.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, RAMP.PHOSPHOR / 15, 0, 1] }],
@@ -239,6 +292,30 @@ export class MapDisplay {
   }
   private line(ax: number, ay: number, az: number, la: number, bx: number, by: number, bz: number, lb: number, ramp: number, wide: number, glow: number): void {
     if (la < 0.004 && lb < 0.004) return;
+    const m = this.toView;
+    if (m) {
+      const x0 = m[0] * ax + m[1] * ay + m[2] * az + m[3], y0 = m[4] * ax + m[5] * ay + m[6] * az + m[7], z0 = m[8] * ax + m[9] * ay + m[10] * az + m[11];
+      const x1 = m[0] * bx + m[1] * by + m[2] * bz + m[3], y1 = m[4] * bx + m[5] * by + m[6] * bz + m[7], z1 = m[8] * bx + m[9] * by + m[10] * bz + m[11];
+      const w = this.hole;
+      if (w) {
+        // Which part of the line lies behind the glass?
+        let t0 = 0, t1 = 1;
+        for (let i = 0; i < 20 && t0 < t1; i += 4) {
+          const a = w[i] * x0 + w[i + 1] * y0 + w[i + 2] * z0 + w[i + 3], b = w[i] * x1 + w[i + 1] * y1 + w[i + 2] * z1 + w[i + 3];
+          if (a < 0 && b < 0) t1 = -1;
+          else if (a < 0) t0 = Math.max(t0, a / (a - b));
+          else if (b < 0) t1 = Math.min(t1, a / (a - b));
+        }
+        if (t0 < t1) {
+          if (t0 > 0) this.store(x0, y0, z0, la, mix(x0, x1, t0), mix(y0, y1, t0), mix(z0, z1, t0), mix(la, lb, t0), ramp, wide, glow);
+          if (t1 < 1) this.store(mix(x0, x1, t1), mix(y0, y1, t1), mix(z0, z1, t1), mix(la, lb, t1), x1, y1, z1, lb, ramp, wide, glow);
+          return;
+        }
+      }
+      this.store(x0, y0, z0, la, x1, y1, z1, lb, ramp, wide, glow);
+    } else this.store(ax, ay, az, la, bx, by, bz, lb, ramp, wide, glow);
+  }
+  private store(ax: number, ay: number, az: number, la: number, bx: number, by: number, bz: number, lb: number, ramp: number, wide: number, glow: number): void {
     const o = this.next();
     if (o < 0) return;
     const L = this.L;
@@ -286,14 +363,15 @@ export class MapDisplay {
     }
   }
 
-  /** The mine on the way in, and the face it folds into. */
-  private mineLines(t: number, bar: number, s: FrameState): void {
+  /** The mine on the way in, and the ship it folds into. */
+  private mineLines(t: number, bar: number): void {
     const { chart, folder, hot, box } = this;
-    const { fold, look } = mapPose(bar, s.calm);
-    folder.update(fold, look);
-    // Each blip of the lead lights one segment, five further along the route than the last. Ticks and bass get no answer.
+    const fold = foldAt(bar);
+    folder.update(fold);
+    // Each blip of the lead lights one segment, further along the route than the last. Ticks and bass get no answer.
+    // From bar 92 on the blips belong to the running lights.
     hot.fill(0);
-    if (bar >= AT.lean && bar < 92) {
+    if (bar >= AT.lean && bar < AT.power) {
       const lane = score.lanes.lead;
       const last = lane.index(t);
       for (let q = 0; q < 12 && last - q >= 0; q++) {
@@ -305,30 +383,32 @@ export class MapDisplay {
     }
     const S = travelled(bar);
     const all = smooth(AT.lean, AT.inside, bar); // from here on every known corridor is equally present
-    const face = smooth(AT.fold0, AT.fold1, bar);
-    const awake = clamp(look.open);
-    const hush = 1 - 0.45 * smooth(91.5, 92, bar) * (1 - smooth(92, 92.1, bar)); // the breath before the eyes open
-    const gone = 1 - smooth(94.5, AT.pupil, bar);
-    const passed = 1 - smooth(AT.pupil, AT.pupil + 0.08, bar);
+    const ship = smooth(AT.fold0, AT.fold1, bar);
+    const hush = 1 - 0.5 * smooth(91.5, 91.95, bar); // the breath before the power comes on
+    const x = (bar - AT.power) * BAR;
+    const on = x < 0 ? 0 : 1 - Math.exp(-x * 14);
+    const surge = x < 0 ? 0 : Math.exp(-x * 3.2);
+    const lit = mix(hush, 1 + 1.1 * surge, on) * (bar > AT.dive ? smooth(0.55, 1.1, reach(bar, 0)) : 1);
     chart.tubes.forEach((tube, i) => {
       let r = clamp((S - tube.seen + 5) / 9);
       if (bar < 6) r = Math.min(r, clamp((bar - AT.wake - 0.1 - tube.seen / 60) / 0.7));
       if (r <= 0) return;
-      const run = chart.runs[tube.run];
+      const kind = chart.runs[tube.run].kind;
       const age = Math.max(0, S - tube.seen);
       const near = mix(0.4 + 0.6 * Math.exp(-age / 45), 0.72, all) * (tube.depth ? mix(0.42, 0.62, all) / (1 + 0.4 * (tube.depth - 1) * (1 - all)) : 1);
       box.ramp = RAMP.PHOSPHOR;
       box.wide = 1;
       box.glow = 0;
-      box.hidden = mix(0.2, 0.26, face);
+      box.hidden = mix(0.2, 0.3, ship);
       box.lum = near;
-      if (face > 0) {
-        const eye = run.kind === RUN.IRIS || run.kind === RUN.PUPIL;
-        const lids = run.kind === RUN.LIDS;
-        const part = eye ? mix(0.18, 1.5, awake) : lids ? mix(0.95, 1.1, awake) : (chart.section[tube.a] < 0.8 ? 0.42 : 0.8) * hush * mix(1, 0.86, awake);
-        box.lum = mix(near, part, face) * (eye ? passed : gone);
-        if (eye && awake > 0.02) { box.ramp = run.kind === RUN.PUPIL ? RAMP.WHITE : RAMP.SODIUM; box.glow = 0.22 * awake; }
-        if (lids) box.glow = 0.15 * awake;
+      if (ship > 0) {
+        const part = kind === RUN.HULL ? 0.8 : kind === RUN.ENGINE ? mix(0.5, 1.5, on) : kind === RUN.LAMP ? mix(0.4, 1.4, on) : 0.7;
+        box.lum = mix(near, part, ship) * lit;
+        if (on > 0 && kind === RUN.ENGINE) box.ramp = RAMP.SODIUM;
+        if (on > 0 && kind === RUN.LAMP) { box.ramp = RAMP.WHITE; box.glow = 0.5 * on; }
+        box.glow = Math.max(box.glow, 0.5 * surge * on);
+        // The doors we flew through are the only colored parts of the hull.
+        if (tube.door >= 0) { box.ramp = tube.door; box.lum = Math.max(box.lum, 1.15 * lit * ship); box.wide = 1 + 0.35 * ship; }
       }
       if (hot[i] > 0.02) {
         box.lum = Math.max(box.lum, 1.7 * hot[i]);
@@ -337,24 +417,9 @@ export class MapDisplay {
       }
       box.grow = r;
       box.first = tube.first;
-      box.door = bar < 91.5 || run.kind !== RUN.LIDS ? tube.door : -1;
+      box.door = tube.door;
       this.edges(folder.corner, tube.a * 12, tube.b * 12, box);
     });
-    // Far behind the open pupil: the shaft to the reactor.
-    if (bar > 91.9) {
-      const deep = smooth(92.1, 92.6, bar);
-      box.ramp = RAMP.PHOSPHOR;
-      box.wide = 1;
-      box.glow = 0;
-      box.hidden = 1;
-      box.grow = 1;
-      box.door = -1;
-      for (let i = 0; i < this.shaftN; i++) {
-        box.lum = 0.75 * deep * Math.exp(-i * 0.22);
-        box.first = i === 0;
-        this.edges(this.shaftBox, i * 24, i * 24 + 12, box);
-      }
-    }
   }
 
   /** Our ship: a small arrow that keeps its size on the display. */
@@ -372,16 +437,14 @@ export class MapDisplay {
   /** The chamber as the map sees it: a globe of wall panels, the reactor, and us. */
   private reactorLines(bar: number, s: FrameState): Shot {
     const a = (bar - 96) * 0.16;
-    const shot = this.camera.dive(AT.dive, true);
+    const shot: Shot = { pos: [0, 0, 0], basis: IDENT, fovX: 1.05, near: 0, far: 1, dim: 0.12 };
     const d = 330;
     const f: V3 = [Math.sin(a) * 0.94, -0.34, Math.cos(a) * 0.94];
     const r: V3 = [Math.cos(a), 0, -Math.sin(a)];
     shot.basis = { r, u: [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]], f };
     shot.pos = mul(f, -d);
-    shot.fovX = 1.05;
     shot.near = d - 97;
     shot.far = d + 110;
-    shot.dim = 0.12;
     const S = this.shell;
     for (let i = 0; i < S.length; i += 6) this.line(S[i], S[i + 1], S[i + 2], 0.42, S[i + 3], S[i + 4], S[i + 5], 0.42, RAMP.PHOSPHOR, 0.8, 0);
     const pulse = 0.8 + 0.5 * score.lanes.kick.env(s.t, 0.2);

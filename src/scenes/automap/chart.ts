@@ -1,30 +1,21 @@
-// The mine as the map draws it, and the same mine folded into a face.
+// The mine as the map draws it, and the same mine folded into our ship.
 // Built once from the segment graph. Every joint is a real portal, every edge an edge of a real segment.
 //
-// Map space: meters, x right, y up, z away from the viewer. It is also the reactor chamber's space, so
-// the dive through the left pupil can end in the chamber without a change of coordinates.
-import { IDENT, clamp, hash, invB, lookAt, mix, mulB, xform, ypr } from '../../engine/math.ts';
+// Map space: meters, x right, y up, z away from the viewer.
+import { IDENT, add, cross, dot, hash, invB, lookAt, mix, mul, mulB, norm, sub, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import type { MineWorld } from '../../world/route.ts';
 import type { Quad, Seg } from '../../world/mine.ts';
-import { BROWS, CHEEKS, EYES, NOSE, OUTLINE, lids, mouth } from '../arena/face.ts';
-import type { P2 } from '../arena/face.ts';
+import { GUN, HULL, SHIP_LINES } from '../../meshes/ship_lines.ts';
+import { OVER_FAR, heroPose, overview } from './nest.ts';
 import { quatOf } from './quat.ts';
 
-/** Meters per face unit. At this size the corridors keep their real length when the mine unrolls. */
-export const FACE_UNIT = 130;
-/** Straight run of the access shaft between the back of the left pupil and the chamber wall. */
-export const SHAFT_SEGS = 10;
-export const SHAFT_END = -92;
-export const SHAFT_LEN = 130;
-export const PUPIL_Z = SHAFT_END - SHAFT_LEN;
-
-export const RUN = { YARD: 0, OUTLINE: 1, LIDS: 2, FEATURE: 3, IRIS: 4, PUPIL: 5 } as const;
+/** HULL: an edge of the ship made of the route. ENGINE, GUN, LAMP, MISSILE: side passages. */
+export const RUN = { HULL: 0, ENGINE: 1, GUN: 2, LAMP: 3, MISSILE: 4 } as const;
 
 /** A piece of the route that stays in one piece while the map unfolds. */
 export interface Run {
   kind: number;
-  eye: number; // 0, 1 or -1
   joint: number; // first joint
   n: number; // tubes in this run, so n + 1 joints
   /** 0..1, when this run starts to move. */
@@ -42,69 +33,43 @@ export interface Tube {
   /** 0 on the route, 1.. steps into a side passage. */
   depth: number;
   door: number; // ramp of an access door at its exit, or -1
-  order: number; // place along the route, 0..1
 }
 
 export interface Chart {
   runs: Run[];
   tubes: Tube[];
   joints: number;
-  /** Raw layout, face asleep, face awake: positions (3 per joint) and orientations (4 per joint). */
+  /** Raw layout and ship: positions (3 per joint) and orientations (4 per joint). */
   rawP: Float64Array;
   rawQ: Float64Array;
-  faceP: Float64Array;
-  faceQ: Float64Array;
-  wakeP: Float64Array;
-  wakeQ: Float64Array;
+  shipP: Float64Array;
+  shipQ: Float64Array;
   /** Portal corners in the portal plane, 8 per joint. */
   quad: Float32Array;
-  /** Cross-section scale in the face. */
+  /** Cross-section scale in the ship. */
   section: Float32Array;
   /** Frame of every segment in raw map space, by segment id. */
   frames: { pos: V3; basis: Basis }[];
   /** Rotation from the mine's own axes into map space. */
   tilt: Basis;
-  /** Middle of the face in map space. */
+  /** Middle of the mine in map space. */
   center: V3;
-  /** Which segments the way out uses, in route order (mouth first). */
-  escape: number[];
+  /** The folded ship on the map: map = at + basis * (ship space) * scale. */
+  ship: { at: V3; basis: Basis; scale: number };
 }
 
-/** Height of the face above its back plane, in face units. */
-function relief(x: number, y: number): number {
-  const dome = 0.34 * (1 - 0.75 * x * x - 0.4 * (y / 1.2) ** 2);
-  const bridge = 0.2 * Math.exp(-((x + 0.05) ** 2) / 0.02) * clamp((0.62 - y) * 1.1) * clamp((y + 0.62) * 3.5);
-  const brow = 0.07 * Math.exp(-((y - 0.62) ** 2) / 0.012);
-  return dome + bridge + brow;
-}
-const E0 = EYES[0].center;
-const SKIN = relief(E0[0], E0[1]);
-export const facePoint = (x: number, y: number, lift = 0): V3 => [
-  (x - E0[0]) * FACE_UNIT, (y - E0[1]) * FACE_UNIT, PUPIL_Z - (relief(x, y) - SKIN + lift) * FACE_UNIT,
-];
+const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const lerp = (a: V3, b: V3, t: number): V3 => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const lengthOf = (p: readonly V3[]): number => p.reduce((s, q, i) => (i ? s + dist(p[i - 1], q) : 0), 0);
 
-const dist = (a: P2, b: P2): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
-
-/** n + 1 points along a polyline. Corners of the polyline stay corners as long as there are enough joints. */
-function along(c: readonly P2[], n: number): P2[] {
+/** n + 1 points along a polyline. Every corner stays a corner, so n has to be at least its number of edges. */
+function along(c: readonly V3[], n: number): V3[] {
   const edges = c.length - 1;
   const len = Array.from({ length: edges }, (_, i) => dist(c[i], c[i + 1]));
   const total = len.reduce((a, b) => a + b, 0);
-  const out: P2[] = [c[0]];
-  if (n < edges) {
-    for (let k = 1; k <= n; k++) {
-      let s = (total * k) / n;
-      let i = 0;
-      while (i < edges - 1 && s > len[i]) s -= len[i++];
-      const u = Math.min(1, s / len[i]);
-      out.push([mix(c[i][0], c[i + 1][0], u), mix(c[i][1], c[i + 1][1], u)]);
-    }
-    return out;
-  }
-  // Share the tubes out so every edge gets a whole number of them.
   const share = len.map((l) => Math.max(1, Math.floor((l / total) * n)));
   for (let left = n - share.reduce((a, b) => a + b, 0); left !== 0; left -= Math.sign(left)) {
-    let best = -1;
+    let best = 0;
     let score = -Infinity;
     for (let i = 0; i < edges; i++) {
       const q = left > 0 ? len[i] / share[i] : share[i] > 1 ? -len[i] / share[i] : -Infinity;
@@ -112,30 +77,44 @@ function along(c: readonly P2[], n: number): P2[] {
     }
     share[best] += Math.sign(left);
   }
-  for (let i = 0; i < edges; i++) {
-    for (let k = 1; k <= share[i]; k++) {
-      const u = k / share[i];
-      out.push([mix(c[i][0], c[i + 1][0], u), mix(c[i][1], c[i + 1][1], u)]);
-    }
-  }
+  const out: V3[] = [c[0]];
+  for (let i = 0; i < edges; i++) for (let k = 1; k <= share[i]; k++) out.push(lerp(c[i], c[i + 1], k / share[i]));
   return out;
 }
-const ring = (c: P2, r: number, a0: number, a1: number, n: number): P2[] =>
-  Array.from({ length: n + 1 }, (_, i) => {
-    const a = mix(a0, a1, i / n);
-    return [c[0] + Math.sin(a) * r, c[1] + Math.cos(a) * r] as P2;
-  });
 
-interface Plan {
-  kind: number;
-  eye: number;
-  /** Share of the route, or a fixed list of segments for a side passage. */
-  n: number;
-  pts(n: number, open: number): P2[];
-  closed?: boolean;
-  scale: number;
-  lift?: number;
-  delay: number;
+interface Chain { ids: number[]; kind: number; pts: readonly V3[]; closed: boolean; scale: number; delay: number }
+
+/**
+ * The ship's main edges as one long tour. The access doors sit early on the route, so it starts where the
+ * camera looks in bar 92: along the near side of the hull, around that wing, over its gun. After that each
+ * edge starts near the point where the last one ended.
+ */
+function tour(): { pts: V3[]; closed: boolean }[] {
+  const slots = (p: readonly V3[]): boolean => p.every((q) => q[2] < HULL[HULL.length - 1].z - 0.05 && q[1] < 0.6);
+  const left = SHIP_LINES.filter((l) => l.width >= 0.7 && !(l.closed && slots(l.pts)))
+    .map((l) => ({ pts: l.closed ? [...l.pts, l.pts[0]] : [...l.pts], closed: l.closed }))
+    .filter((l) => lengthOf(l.pts) > 0.9);
+  const middle = (l: { pts: V3[] }): number => l.pts.reduce((s, p) => s + p[0], 0) / l.pts.length;
+  const first = left.filter((l) => lengthOf(l.pts) > 4.5 && Math.max(...l.pts.map((p) => p[0])) > 0.9 && Math.max(...l.pts.map((p) => p[1])) < 0.6)
+    .sort((a, b) => middle(a) - middle(b));
+  const out: { pts: V3[]; closed: boolean }[] = [];
+  let at: V3 = [0, 0, 4];
+  while (left.length) {
+    let best = left[0];
+    let flip = false;
+    let near = Infinity;
+    for (const l of first.length ? [first.shift()!] : left) {
+      for (const f of [false, true]) {
+        const d = dist(at, f ? l.pts[l.pts.length - 1] : l.pts[0]);
+        if (d < near) { near = d; best = l; flip = f; }
+      }
+    }
+    left.splice(left.indexOf(best), 1);
+    if (flip) best.pts.reverse();
+    out.push(best);
+    at = best.pts[best.pts.length - 1];
+  }
+  return out;
 }
 
 export function buildChart(w: MineWorld): Chart {
@@ -153,8 +132,8 @@ export function buildChart(w: MineWorld): Chart {
   };
   mine.segs.forEach((_, i) => place(i));
 
-  // Turn the layout so the viewer looks down on it, as on a plan, and center it on the face.
-  const center = facePoint(0, -0.02);
+  // Turn the layout so the viewer looks down on it, as on a plan, and center it.
+  const center: V3 = [0, 0, 0];
   const tilt = invB(ypr(0.2, -0.95));
   const mid = [0, 0, 0];
   for (const id of w.inbound) for (let k = 0; k < 3; k++) mid[k] += frames[id].pos[k] / w.inbound.length;
@@ -164,87 +143,85 @@ export function buildChart(w: MineWorld): Chart {
     return { pos: [p[0] - c[0] + center[0], p[1] - c[1] + center[1], p[2] - c[2] + center[2]] as V3, basis: mulB(tilt, f.basis) };
   });
 
-  // ---- Who becomes what. The route is cut at doors and bends; side passages become the eyes. ----
-  const crown = OUTLINE[0];
-  const loop: P2[] = [...OUTLINE, crown];
-  const gap = 0.05;
-  loop[0] = [gap, crown[1] + gap * 0.73];
-  loop[loop.length - 1] = [-gap, crown[1] + gap * 0.73];
-  const lidLoop = (eye: 0 | 1) => (n: number, open: number): P2[] => {
-    const h = n >> 1;
-    const l = lids(eye, open, h + 1);
-    const m = lids(eye, open, n - h + 1);
-    // Asleep, both lids lie on one arc. Keep them half a corridor apart so they read as two.
-    const part = (p: P2, side: number): P2 => [p[0], p[1] + side * 0.02 * (1 - open)];
-    return [...l.upper.map((p) => part(p, 1)), ...m.lower.map((p) => part(p, -1)).reverse().slice(1)];
-  };
-  const shut = mouth(0);
-  const plans: Plan[] = [
-    { kind: RUN.OUTLINE, eye: -1, n: 76, pts: (n) => along(loop, n), scale: 1, delay: 0 },
-    { kind: RUN.FEATURE, eye: -1, n: 12, pts: (n) => along([...CHEEKS[1]].reverse(), n), scale: 0.62, delay: 0.3 },
-    { kind: RUN.LIDS, eye: 1, n: 12, pts: lidLoop(1), scale: 0.62, delay: 0.45, lift: 0.05 },
-    { kind: RUN.LIDS, eye: 0, n: 16, pts: lidLoop(0), scale: 0.62, delay: 0.55, lift: 0.05 },
-    { kind: RUN.FEATURE, eye: -1, n: 25, pts: (n) => along([...BROWS[0].slice(0, -1), ...NOSE], n), scale: 1, delay: 0.25, lift: 0.03 },
-    { kind: RUN.FEATURE, eye: -1, n: 9, pts: (n) => along([...BROWS[1]].reverse(), n), scale: 1, delay: 0.35, lift: 0.03 },
-    { kind: RUN.FEATURE, eye: -1, n: 20, pts: (n) => { const h = n >> 1; return [...along(shut.upper, h), ...along([...shut.lower].reverse(), n - h).slice(1)]; }, scale: 0.9, delay: 0.4, lift: 0.04 },
-    { kind: RUN.FEATURE, eye: -1, n: 12, pts: (n) => along(CHEEKS[0], n), scale: 0.62, delay: 0.2 },
-  ];
-  // The mouth is shut: both lips lie on one line, so spread them half a corridor apart.
-  const lips = plans[6];
-  const lipPts = lips.pts;
-  lips.pts = (n, open) => lipPts(n, open).map(([x, y], i) => [x, y + (i <= n >> 1 ? 0.022 : -0.022) * Math.sin(Math.PI * clamp((x + 0.46) / 0.88))] as P2);
-
+  // ---- Who becomes what. The route is cut at bends and wraps the hull; side passages become the machinery. ----
+  const edges = tour();
+  const total = edges.reduce((a, e) => a + lengthOf(e.pts), 0);
   const route = w.inbound;
+  // At this size the corridors keep their real length when the mine unrolls.
+  const length = route.slice(1).reduce((a, id) => a + mine.segs[id].len, 0);
+  const scale = length / total;
+  const free = route.length;
+  const count = edges.map((e) => Math.max(e.pts.length - 1, Math.floor((lengthOf(e.pts) / total) * free)));
+  for (let rest = free - count.reduce((a, b) => a + b, 0); rest !== 0; rest -= Math.sign(rest)) {
+    let best = 0;
+    let score = -Infinity;
+    edges.forEach((e, i) => {
+      const q = rest > 0 ? lengthOf(e.pts) / count[i] : count[i] > e.pts.length - 1 ? -lengthOf(e.pts) / count[i] : -Infinity;
+      if (q > score) { score = q; best = i; }
+    });
+    count[best] += Math.sign(rest);
+  }
+  const chains: Chain[] = [];
+  let at = 0;
+  edges.forEach((e, i) => {
+    chains.push({ ids: route.slice(at, at + count[i]), kind: RUN.HULL, pts: along(e.pts, count[i]), closed: e.closed, scale: 0.46, delay: 0.62 * (i / edges.length) });
+    at += count[i];
+  });
+
+  // 18 side passages of three segments: 8 for the exhausts, 4 for the guns, 4 for the missiles, 2 for the landing light.
   const branches = route.filter((id) => mine.segs[id].side >= 0).map((id) => {
     const list: number[] = [];
     for (let s = mine.segs[id].side; s >= 0; s = mine.segs[s].next) list.push(s);
-    return { parent: id, list };
+    return list;
   });
-  // The yard is a pit 45 m wide. It becomes the small keystone in the notch of the crown.
-  const chains: { ids: number[]; plan: Plan }[] = [
-    { ids: [route[0]], plan: { kind: RUN.YARD, eye: -1, n: 1, pts: () => [[-gap, crown[1] + gap * 0.73], [gap, crown[1] + gap * 0.73]], scale: 0.24, delay: 0.1 } },
+  const ring = (o: V3, r: number, n: number): V3[] => Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((i + 0.5) / n) * Math.PI * 2;
+    return [o[0] + Math.cos(a) * r, o[1] + Math.sin(a) * r, o[2]];
+  });
+  const tail = HULL[HULL.length - 1].z;
+  const slots = SHIP_LINES.filter((l) => l.closed && l.pts.length === 4 && l.pts.every((q) => q[2] < tail - 0.05 && q[1] < 0.6));
+  const racks = SHIP_LINES.filter((l) => !l.closed && l.pts.length === 2 && l.width < 0.7 && Math.abs(l.pts[0][0]) > 1 && Math.abs(l.pts[0][0]) < 2);
+  const parts: { kind: number; pts: V3[]; closed: boolean; n: number; scale: number }[] = [
+    ...slots.map((l) => ({ kind: RUN.ENGINE, pts: along([...l.pts, l.pts[0]], 12), closed: true, n: 4, scale: 0.3 })),
+    ...[-1, 1].map((s) => ({ kind: RUN.GUN, pts: ring([s * GUN.x, GUN.y, GUN.front], GUN.r * 1.7, 6), closed: true, n: 2, scale: 0.24 })),
+    ...racks.map((l) => ({ kind: RUN.MISSILE, pts: along(l.pts, 6), closed: false, n: 2, scale: 0.4 })),
+    { kind: RUN.LAMP, pts: ring([0, HULL[1].keel[1] + 0.1, HULL[0].z - 0.42], 0.24, 6), closed: true, n: 2, scale: 0.22 },
   ];
-  const free = route.length - 1;
-  const want = plans.reduce((a, p) => a + p.n, 0);
-  let at = 1;
-  plans.forEach((p, i) => {
-    const n = i === plans.length - 1 ? route.length - at : Math.max(4, Math.round((p.n * free) / want));
-    chains.push({ ids: route.slice(at, at + n), plan: p });
-    at += n;
-  });
-  // 18 side passages of three segments: 6 and 4 for the viewer's left eye, 5 and 3 for the right.
-  const rings: [number, number, number][] = [[RUN.IRIS, 0, 6], [RUN.PUPIL, 0, 4], [RUN.IRIS, 1, 5], [RUN.PUPIL, 1, 3]];
-  const total = rings.reduce((a, r) => a + r[2], 0);
   let b = 0;
-  for (const [kind, eye, share] of rings) {
-    const n = kind === RUN.PUPIL && eye === 1 ? branches.length - b : Math.round((share * branches.length) / total);
-    for (let k = 0; k < n && b < branches.length; k++, b++) {
-      const e = EYES[eye as 0 | 1];
-      const r = kind === RUN.IRIS ? e.iris : e.pupil;
-      const A = (k / n) * Math.PI * 2, B = ((k + 1) / n) * Math.PI * 2;
-      chains.push({
-        ids: branches[b].list,
-        plan: { kind, eye, n: 3, pts: (m) => ring(e.center, r, A, B, m), closed: true, scale: kind === RUN.IRIS ? 0.6 : 0.5, delay: 0.5 + 0.3 * hash(b + 3), lift: kind === RUN.IRIS ? 0.0 : 0.0 },
-      });
+  for (const p of parts) {
+    for (let k = 0; k < p.n && b < branches.length; k++, b++) {
+      const m = branches[b].length;
+      const from = k * 3;
+      const pts = m === 3 ? p.pts.slice(from, from + 4) : along(p.pts.slice(from, from + 4), Math.max(3, m));
+      chains.push({ ids: branches[b], kind: p.kind, pts, closed: p.closed, scale: p.scale, delay: 0.45 + 0.5 * hash(b + 3) });
     }
   }
+
+  // The folded ship stands so that our first look at it needs only a small turn from the overview.
+  // It folds up right where the overview is looking.
+  const hero = heroPose(91.4);
+  const over = overview(90.9);
+  const hub = add(center, add(over.pos, mul(over.basis.f, OVER_FAR)));
+  const basis = mulB(mulB(over.basis, ypr(0.3, -0.12, 0.25)), invB(hero.basis));
 
   // ---- Joints ----
   const joints = chains.reduce((a, q) => a + q.ids.length + 1, 0);
   const F = (n: number) => new Float64Array(joints * n);
   const out: Chart = {
-    runs: [], tubes: [], joints, rawP: F(3), rawQ: F(4), faceP: F(3), faceQ: F(4), wakeP: F(3), wakeQ: F(4),
-    quad: new Float32Array(joints * 8), section: new Float32Array(joints), frames: all, tilt, center, escape: [...w.escape],
+    runs: [], tubes: [], joints, rawP: F(3), rawQ: F(4), shipP: F(3), shipQ: F(4),
+    quad: new Float32Array(joints * 8), section: new Float32Array(joints), frames: all, tilt, center, ship: { at: hub, basis, scale },
   };
   // The pillar hall is cut into wedges 21 m wide. The map draws the corridor we fly around the pillar instead.
   const hall = new Set(mine.pillar);
   const LANE: Quad = [[-3.5, -3.5], [3.5, -3.5], [3.5, 3.5], [-3.5, 3.5]];
   const setQuad = (j: number, id: number, q: Quad) => (hall.has(id) ? LANE : q).forEach((p, i) => out.quad.set(p, j * 8 + i * 2));
+  // The yard is a pit 45 m wide. In the ship it is a corridor like the others.
+  const yard = 0.17;
   let j0 = 0;
-  for (const { ids, plan } of chains) {
+  for (const { ids, kind, pts, closed, scale: section, delay } of chains) {
     const n = ids.length;
     const run = out.runs.length;
-    out.runs.push({ kind: plan.kind, eye: plan.eye, joint: j0, n, delay: plan.delay });
+    out.runs.push({ kind, joint: j0, n, delay });
     const first = mine.segs[ids[0]];
     out.rawP.set(all[first.id].pos, j0 * 3);
     out.rawQ.set(quatOf(all[first.id].basis), j0 * 4);
@@ -262,49 +239,26 @@ export function buildChart(w: MineWorld): Chart {
       while (!(root.flags & 128) && root.prev >= 0) { root = mine.segs[root.prev]; depth++; }
       out.tubes.push({
         seg: s, run, a: j - 1, b: j, first: k === 0, seen: root.s0 + (depth ? root.len * 0.5 : 0), depth,
-        door: s.access ? s.doorRamp : -1, order: clamp(root.s0 / 2200),
+        door: s.access ? s.doorRamp : -1,
       });
     });
-    for (const [open, P, Q] of [[0, out.faceP, out.faceQ], [1, out.wakeP, out.wakeQ]] as const) {
-      const pts = plan.pts(n, open);
-      const v = pts.map((p) => facePoint(p[0], p[1], plan.lift ?? 0));
-      v.forEach((p, i) => {
-        const prev = v[i - 1] ?? (plan.closed ? mirrorTangent(pts, plan, i) : p);
-        const next = v[i + 1] ?? (plan.closed ? mirrorTangent(pts, plan, i) : p);
-        // Forward along the curve, ceiling toward the viewer.
-        P.set(p, (j0 + i) * 3);
-        Q.set(quatOf(tubeBasis(prev, next)), (j0 + i) * 4);
-      });
+    // Forward along the edge, ceiling away from the middle of the hull.
+    for (let i = 0; i <= n; i++) {
+      const p = pts[i];
+      const prev = pts[i - 1] ?? (closed && pts.length > n ? p : p), next = pts[i + 1] ?? p;
+      const away: V3 = [p[0], p[1] + 0.1, 0];
+      let fwd = norm(sub(next, prev));
+      if (!Number.isFinite(fwd[0]) || Math.hypot(...fwd) < 0.5) fwd = [0, 0, 1];
+      let up = sub(away, mul(fwd, dot(away, fwd)));
+      if (Math.hypot(...up) < 0.05) up = cross(fwd, [1, 0, 0]);
+      const q = lookAt([0, 0, 0], fwd, norm(up));
+      const m = xform(basis, mul(p, scale));
+      out.shipP.set(add(hub, m), (j0 + i) * 3);
+      out.shipQ.set(quatOf(mulB(basis, q)), (j0 + i) * 4);
+      const pit = Math.max(...Array.from(out.quad.subarray((j0 + i) * 8, (j0 + i) * 8 + 8), Math.abs)) > 12;
+      out.section[j0 + i] = pit ? yard : section;
     }
-    for (let i = 0; i <= n; i++) out.section[j0 + i] = plan.scale;
     j0 += n + 1;
   }
   return out;
-
-  /** The neighbor a ring would have if it went on past its end. */
-  function mirrorTangent(pts: P2[], plan: Plan, i: number): V3 {
-    const e = EYES[plan.eye as 0 | 1].center;
-    const q = pts[i];
-    const o = i === 0 ? pts[1] : pts[i - 1];
-    const step = Math.atan2(o[0] - e[0], o[1] - e[1]) - Math.atan2(q[0] - e[0], q[1] - e[1]);
-    const a = Math.atan2(q[0] - e[0], q[1] - e[1]) - step;
-    const r = dist(q, e);
-    return facePoint(e[0] + Math.sin(a) * r, e[1] + Math.cos(a) * r, plan.lift ?? 0);
-  }
-}
-
-function tubeBasis(from: V3, to: V3): Basis {
-  return lookAt(from, to, [0, 0, -1]);
-}
-
-export interface ShaftPart { seg: Seg; z0: number; z1: number; s0: number; s1: number }
-/**
- * Straight part of the access shaft, as it lies behind the left pupil. Real segments, laid end to end.
- * The first few flare out to meet the ring of the pupil: s0 and s1 scale their portals.
- */
-export function shaft(w: MineWorld): ShaftPart[] {
-  const last = w.escape.slice(-SHAFT_SEGS);
-  const len = SHAFT_LEN / last.length;
-  const flare = (i: number): number => 1 + 1.25 * Math.exp(-i * 0.75);
-  return last.map((id, i) => ({ seg: w.mine.segs[id], z0: PUPIL_Z + i * len, z1: PUPIL_Z + (i + 1) * len, s0: flare(i), s1: flare(i + 1) }));
 }

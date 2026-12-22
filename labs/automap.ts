@@ -19,7 +19,7 @@ void (async () => {
     const key = `${W}x${H}`;
     let c = cache.get(key);
     if (!c) {
-      const demo = await Demo.create(gpu, W, H, { calm: q.has('calm'), quality: 'high', rawIndex: false, skipExit: true, tolerant: true }, ['rgba8unorm', gpu.canvasFormat]);
+      const demo = await Demo.create(gpu, W, H, { quality: 'high', rawIndex: false, skipExit: true, tolerant: true }, ['rgba8unorm', gpu.canvasFormat]);
       c = { demo, out: gpu.device.createTexture({ size: [W, H], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }) };
       cache.set(key, c);
     }
