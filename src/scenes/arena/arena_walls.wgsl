@@ -225,6 +225,7 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     }
     // Bright haze behind the Keeper.
     let back = pow(max(w.z, 0.0), 2.0) * A.misc.w; litAdd(&l, back * tx.albedo * 0.10, COLD, 0.6);
+    if (A.storm.x > 0.5 && q.z > 98.5 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 0.5) { discard; } // the mine itself is drawn here
     if (inTunnel) { // steel sleeve: ribs every 6 m, a lamp strip on the ceiling of every other bay
       let z = q.z - 99.0; let bay = floor(z / 6.0); let side = abs(q.x) - 4.0 > abs(q.y) - 3.5; let a = select(q.x, q.y, side);
       let g = floor(vec2f(z, a) * 3.2); let seam = fract(z / 3.0) < 0.10 || abs(fract(a / 2.0 + 0.5) - 0.5) < 0.05;

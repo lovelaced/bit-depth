@@ -3,7 +3,7 @@ import type { Gpu } from '../../gpu/device.ts';
 import { shader } from '../../gpu/shader.ts';
 import { IndexedRenderer } from '../../engine/indexed.ts';
 import { TAU, add, clamp, hash, mix, mul, noise1, norm, smooth, smoother, sub, xform } from '../../engine/math.ts';
-import type { V3 } from '../../engine/math.ts';
+import type { Basis, V3 } from '../../engine/math.ts';
 import { MeshLayer } from '../../engine/meshlayer.ts';
 import { PALETTES, cycleRamps, mixPalettes } from '../../engine/palettes.ts';
 import type { Palette } from '../../engine/palettes.ts';
@@ -22,12 +22,18 @@ import {
   BLASTS, JAW, MISSILE_COUNT, PORTALS, RIBS, camera, cameraSpace, inCockpit, missile, missileFire, missileHit,
   shipDamage, shipPose, throughPortal, worldBar,
 } from './choreo.ts';
+import { EXIT_OPEN, createHandoff, escapePalette } from './handoff.ts';
+import type { MineView } from './handoff.ts';
 import { BONE, buildKeeper } from './keeper.ts';
 import type { Plate } from './keeper.ts';
 import { PHASE_PALETTES as K } from './palettes.ts';
 import { PLATE_FLOATS, PlateRig } from './plates.ts';
+import { slerpB } from './tracks.ts';
+import { buildMine } from '../../world/route.ts';
+import type { MineWorld } from '../../world/route.ts';
 
 export { ARENA_EXIT, arenaWorld } from './choreo.ts';
+export { EXIT_OPEN } from './handoff.ts';
 
 export interface ArenaDeps {
   /** Cockpit map display, 960x540 rgba8unorm. Ignored when `cockpit` is given. */
@@ -35,10 +41,18 @@ export interface ArenaDeps {
   /** Share the demo's cockpit layer instead of making another. */
   cockpit?: CockpitLayer;
   quality?: 'low' | 'medium' | 'high';
+  /** The mine we escape through. The last bar is flown on its route. */
+  world?: MineWorld;
+  /** True when the mine is drawn behind the exit portal from EXIT_OPEN on. Otherwise a plain tunnel stands in. */
+  mineBehindExit?: boolean;
+  calm?: boolean;
 }
 export interface Arena {
   layers(t: number): Layer[];
+  /** Valid from bar 95 to bar 152.4. */
   state(t: number, base: FrameState): FrameState;
+  /** outside, startSeg and toSeg for the mine layer behind the exit portal. Assign onto MineFx from EXIT_OPEN on. */
+  mineView(bar: number): MineView;
 }
 
 /** Lab switches. Always off in the demo. */
@@ -130,6 +144,21 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
   await props.build();
   const cockpit = deps.cockpit ?? (deps.display ? await CockpitLayer.create(gpu, deps.display) : null);
 
+  const hand = createHandoff(deps.world ?? buildMine(), deps.calm);
+  /** Hull and pilot's eye. During bar 151 both slide onto the escape's flight path. */
+  const seatAt = (b: number): { hull: { pos: V3; basis: Basis }; eye: V3; rail: number; turn: number } => {
+    const own = shipPose(worldBar(b));
+    const eye0 = add(own.pos, xform(own.basis, SHIP.eye));
+    if (b <= 151) return { hull: own, eye: eye0, rail: 0, turn: 0 };
+    const rail = smoother(151, 151.7, b);
+    const turn = smoother(151.42, 151.7, b);
+    const r = hand.ride(b);
+    const eye = add(eye0, mul(sub(r.ship.pos, eye0), rail));
+    const basis = slerpB(own.basis, r.ship.basis, turn);
+    return { hull: { pos: sub(eye, xform(basis, SHIP.eye)), basis }, eye, rail, turn };
+  };
+  /** The cockpit is only drawn from the inside. */
+  const seated = (f: FrameState): boolean => inCockpit(f.bar) && Math.hypot(...sub(f.cam.pos, seatAt(f.bar).eye)) < 0.9;
   const ar = new Float32Array(ARENA_FLOATS);
   const emitOf = (b: number, w: number) => (p: Plate): number => {
     if (p.kind === 'pipe') return w < 104 ? smooth(95.8, 96.6, b) * (0.75 + 0.25 * Math.sin(b * 2 + p.k)) : Math.exp(-(w - 104) * 2.2) * 1.2;
@@ -172,7 +201,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       : 0.92 * smooth(95.6, 96.6, b) * (1 - 0.35 * smooth(103.0, 103.1, b));
     const strip = b >= 142 && b < 150 ? 0.4 : 1;
     // Emptied, the core caves in just before the ship flies through where it was.
-    a.set([coreR * (1 - smoother(150.74, 150.93, w)), coreB * (b >= 142 && b < 144 ? 0.8 : 1), smooth(150.25, 150.82, w), 1], 0);
+    a.set([coreR * (1 - smoother(150.62, 150.77, w)), coreB * (b >= 142 && b < 144 ? 0.8 : 1), smooth(150.25, 150.7, w), 1], 0);
     const eye = smoother(103.52, 103.8, b);
     a.set([smooth(103.18, 103.5, b), smoother(103.45, 103.85, b), hatch ? 0 : 1, eye], 4);
     const dart = mix(0.5, 0, smoother(103.72, 103.86, b)) * Math.sin(b * 40 > 0 ? 1.2 : 0);
@@ -199,8 +228,8 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     }
     const ap = b < 119.98 || b > 121 ? -1 : mix(0.13, 2.3, smoother(120.0, 120.42, b));
     const haze = b < 104 ? 1.3 : b < 134 ? 1.0 : b < 142 ? 0.55 : b < 144 ? 1.0 : b < 150 ? 0.16 : 1.1;
-    a.set([ap, haze * smooth(95.9, 96.8, b), b < 104 ? 1 : 0.45, smooth(150.4, 151.2, b)], 56);
-    a.set([0, 0, 0, step], 60);
+    a.set([ap, haze * smooth(95.9, 96.8, b) * (1 - smooth(151.2, 151.8, b)), b < 104 ? 1 : 0.45, smooth(150.4, 151.2, b)], 56);
+    a.set([deps.mineBehindExit && b >= EXIT_OPEN ? 1 : 0, 0, 0, step], 60);
     a.set([-24, 2, -13, 134], 64);
     a.set([hatch ? 1.0 : 1.25, hatch ? 0.85 : 1, hatch ? mix(1, 0.5, smooth(104.5, 106.5, b)) : 1, smooth(104.2, 105, b)], 68);
     a.set([smooth(150, 151.5, w), smooth(150.25, 152, w), b >= 104 && b < 151.8 ? 1 : 0, arenaDebug.flat ? 1 : 0], 72);
@@ -211,8 +240,9 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const b = f.bar;
     const w = worldBar(b);
     props.clear();
-    const s = shipPose(w);
-    const outside = !inCockpit(b);
+    const s = seatAt(b).hull;
+    // Knocked out through the canopy: do not draw the hull while the camera is still inside it.
+    const outside = !inCockpit(b) && (b > 110 || Math.hypot(...sub(f.cam.pos, s.pos)) > 6);
     const sp = cameraSpace(b);
     const portal = sp < PORTALS.length && b > 128.55 && b < 134 ? PORTALS[sp] : null;
     if (outside) {
@@ -295,13 +325,19 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       placeProps(f);
       props.prepare();
       if (cockpit) {
-        const s = shipPose(w);
-        cockpit.visible = inCockpit(f.bar);
-        cockpit.view = {
-          ...cockpit.view, pos: add(s.pos, xform(s.basis, SHIP.eye)), basis: s.basis, damage: shipDamage(w),
-          power: f.bar < 97 ? smooth(96.1, 96.9, f.bar) : 1, alarm: f.bar > 103.2 ? 1 : 0, digits: f.bar > 151.4 ? 256 : -1,
-        };
-        cockpit.prepare();
+        // The cockpit may be shared with other scenes, so every field is set, every frame.
+        const s = seatAt(f.bar);
+        const v = cockpit.view;
+        v.pos = s.eye;
+        v.basis = s.hull.basis;
+        v.damage = shipDamage(w);
+        v.power = f.bar < 97 ? smooth(96.1, 96.9, f.bar) : 1;
+        v.alarm = f.bar > 103.2 ? 1 : 0;
+        v.digits = f.bar >= 152 ? 256 : -1;
+        v.glass = 0.8;
+        v.keys = 7;
+        v.keyFlash = 0;
+        if (seated(f)) cockpit.prepare();
       }
       if (f.bar >= 104 && f.bar < 152) {
         const pass = enc.beginComputePass({ label: 'swarm' });
@@ -323,7 +359,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       const portal = b > 128.6 && b < 134 && sp < PORTALS.length && b > PORTALS[sp].open;
       pass.draw(mesh.count, portal ? 2 : 1);
       props.draw(pass, f);
-      if (cockpit) cockpit.draw(pass, f);
+      if (cockpit && seated(f)) cockpit.draw(pass, f);
       if (!arenaDebug.noSwarm && b >= 104 && b < 152 && !(b >= 141.9 && b < 149.95)) {
         pass.setPipeline(pSparks);
         pass.setBindGroup(1, gSparks.group);
@@ -350,6 +386,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
 
   return {
     layers: () => list,
+    mineView: hand.mineView,
     state(t, base) {
       const f = base;
       const b = f.bar;
@@ -362,24 +399,40 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         const k = x < 105.2 ? 1 - smoother(104.85, 105.12, x) : smoother(150.6, 151.4, x);
         return k > 0 ? add(p, mul(xform(shipPose(worldBar(x)).basis, SHIP.eye), k)) : p;
       };
-      f.cam = { pos: seat(b, c.pos), basis: c.basis, fovX: (c.fov * Math.PI) / 180, seg: 0 };
-      f.prevCam = { pos: seat(b - 1 / 90, c0.pos), basis: c0.basis, fovX: (c0.fov * Math.PI) / 180, seg: 0 };
-      const s = shipPose(w);
-      f.shipPos = s.pos;
+      const place = (x: number, q: { pos: V3; basis: Basis; fov: number }) => {
+        let pos = seat(x, q.pos);
+        let basis = q.basis;
+        if (x > 151) {
+          const h = seatAt(x);
+          const r = hand.ride(x);
+          const own = shipPose(worldBar(x));
+          pos = add(pos, sub(h.eye, add(own.pos, xform(own.basis, SHIP.eye)))); // carried along by the hull
+          basis = slerpB(basis, r.cam.basis, h.turn);
+        }
+        return { pos, basis, fovX: (q.fov * Math.PI) / 180, seg: 0 };
+      };
+      f.cam = place(b, c);
+      f.prevCam = place(b - 1 / 90, c0);
+      const out = smooth(151.5, 152, b); // toward the look of the escape
+      const now = seatAt(b);
+      const s = now.hull;
+      f.shipPos = now.turn > 0 ? add(s.pos, mul(sub(add(now.eye, xform(s.basis, [0, -0.9, 0.8])), s.pos), now.turn)) : s.pos;
       f.shipBasis = s.basis;
-      f.headlight = 1;
-      f.fog = b < 104 ? 0.0035 : 0.0018;
-      f.ambient = b < 104 ? 0.02 : 0.05;
+      f.headlight = mix(1, 1.8, out);
+      f.fog = b < 104 ? 0.0035 : mix(0.0018, 0.014, out);
+      f.ambient = b < 104 ? 0.02 : mix(0.05, 0.075, out);
       f.flags = (b >= 140 && b < 150 ? 1 : 0) | (b >= 142 && b < 150 ? 2 : 0) | (b >= 144 && b < 150 ? 4 : 0);
 
       // ---- Light ----
       const L: LightDef[] = [];
       const lit = b < 142 || b >= 150;
       if (lit) {
-        L.push({ pos: add(s.pos, xform(s.basis, SHIP.headlight)), dir: s.basis.f, range: 90, lum: b < 104 ? 5 : 9, ramp: RAMP.WHITE, cosOuter: 0.86, cosInner: 0.96 });
+        L.push({ pos: add(s.pos, xform(s.basis, SHIP.headlight)), dir: s.basis.f, range: 90, lum: (b < 104 ? 5 : 9) * (1 - smooth(151.7, 152.15, b)), ramp: RAMP.WHITE, cosOuter: 0.86, cosInner: 0.96 });
+        // The blast behind us, as the escape has it.
+        if (out > 0) L.push({ pos: add(now.eye, xform(s.basis, [0.5, 1, -9])), range: 46, lum: 7 * out * (0.65 + 0.35 * noise1(t * 1.7, 9)), ramp: RAMP.SODIUM });
       }
       if (b >= 104.4 && lit) {
-        const on = smooth(104.8, 107, b);
+        const on = smooth(104.8, 107, b) * (1 - smooth(151.4, 151.95, b)); // the room goes dark as we leave it
         // Two high lamps behind the Keeper for its outline, one soft low key in front for its face.
         // While its faces are in the rock, the front lamps step down and one lamp rakes the wall from the side.
         const rake = smooth(119.9, 120.4, b) * (1 - smooth(127, 128, b));
@@ -442,15 +495,20 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         P.b.set(P.a);
       } else {
         P.a.set(PALETTES.reactor);
-        if (b >= 150) mixPalettes(P.a, PALETTES.reactor, PALETTES.mine, smooth(150.8, 151.9, b));
+        if (b >= 150.8) {
+          escapePalette(P.b, b);
+          mixPalettes(P.a, PALETTES.reactor, P.b, smooth(150.8, 151.75, b));
+        }
         P.b.set(P.a);
       }
 
       // ---- Post ----
       const p = f.post;
       p.exposure = 1.35;
-      p.bloom = b < 104 ? 0.55 : 0.4;
-      p.bloomThreshold = 1.1;
+      p.bloom = b < 104 ? 0.55 : mix(0.4, 0.34, out);
+      p.bloomThreshold = mix(1.1, p.bloomThreshold, out);
+      p.persist = 0.18 * smooth(151.75, 152, b);
+      p.zoom = 1 + 0.0011 * hand.ride(Math.max(b, 151)).speed * 0.5 * out;
       if (radius >= 0) {
         p.waveCenter = [0, 0, 0];
         p.waveRadius = radius;
@@ -461,7 +519,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         p.line = 1 - smooth(96.1, 96.6, b);
         p.lineOnly = 1 - smoother(95.7, 96.5, b);
         p.lineRamp = RAMP.PHOSPHOR;
-        p.lineLum = 0.75;
+        p.lineLum = 1.5;
       }
       if (b >= 116 && b < 120) {
         p.persist = 0.42 * smooth(116, 117.5, b) * (1 - smooth(119.6, 119.8, b));

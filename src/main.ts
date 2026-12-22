@@ -133,6 +133,64 @@ async function harness(gpu: Gpu): Promise<void> {
       }
       return r;
     },
+    /** Distinct colors in the finished picture for each palette in use, after seeking to each time. */
+    async palettes(ts: number[]) {
+      const { demo, out } = await get(960, 540); // one output pixel per index pixel
+      const r: [number, number][] = [];
+      for (const t of ts) {
+        demo.seekRender(t, out.createView(), 'rgba8unorm');
+        const px = new Uint32Array((await readTexture(gpu, out)).data.buffer);
+        const ix = (await readTexture(gpu, demo.renderer.index)).data;
+        const seen = [new Set<number>(), new Set<number>()];
+        for (let i = 0; i < px.length; i++) seen[ix[i * 2 + 1] & 1].add(px[i]);
+        r.push([seen[0].size, seen[1].size]);
+      }
+      return r;
+    },
+    /** Share of pixels that differ between playing up to t for `lead` seconds and jumping straight to it. */
+    async playVsJump(t: number, lead: number) {
+      const { demo, out } = await get(960, 540);
+      const view = out.createView();
+      const k1 = Math.round(t * 60);
+      demo.renderer.resetHistory();
+      for (let k = Math.max(0, k1 - Math.round(lead * 60)); k <= k1; k++) demo.render(k / 60 + 1e-5, view, 'rgba8unorm');
+      const a = new Uint32Array((await readTexture(gpu, out)).data.buffer);
+      demo.seekRender(k1 / 60 + 1e-5, view, 'rgba8unorm');
+      const b = new Uint32Array((await readTexture(gpu, out)).data.buffer);
+      let n = 0;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+      return n / a.length;
+    },
+    /** Share of pixels that differ between two moments, and the mean difference per channel (0..255). */
+    async difference(t0: number, t1: number, w: number, h: number) {
+      const { demo, out } = await get(w, h);
+      const grab = async (t: number) => {
+        demo.seekRender(t, out.createView(), 'rgba8unorm');
+        return (await readTexture(gpu, out)).data;
+      };
+      const a = await grab(t0);
+      const b = await grab(t1);
+      let n = 0;
+      let sum = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+        if (d > 0) n++;
+        sum += d;
+      }
+      return [n / (a.length / 4), sum / (a.length * 0.75)];
+    },
+    /** Render a frame on every beat of the demo and list anything created along the way. */
+    async late() {
+      const { demo, out } = await get(960, 540);
+      const view = out.createView();
+      gpu.late.sealed = true;
+      for (let k = 0; k < 768; k++) {
+        demo.render((k / 4 + 0.03) * BAR, view, 'rgba8unorm');
+        if (k % 16 === 15) await gpu.queue.onSubmittedWorkDone();
+      }
+      gpu.late.sealed = false;
+      return { count: gpu.late.count, what: gpu.late.what };
+    },
     /** GPU milliseconds for each time in ts. */
     async timing(ts: number[], w: number, h: number) {
       const { demo, out } = await get(w, h);

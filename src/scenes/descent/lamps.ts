@@ -28,7 +28,7 @@ function dip(t: number, n: number, ahead: number): number {
   return k;
 }
 
-/** Lamp levels for bars 0-40. Call after flyIn. */
+/** Lamp levels for bars -5.1 to 40 (the loop draws the opening at negative time). Call after flyIn. */
 export function lamps(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
   const bar = t / BAR;
   if (bar >= 40.5) { // stronger lamps where the wrong palette would swallow the melting walls
@@ -75,7 +75,7 @@ export function doorGlow(t: number): number {
 
 /** The headlight hangs a little loose: it arrives late in bends and nods as we fly. */
 export function swayHeadlight(ctx: Ctx, s: FrameState, now: Flight, t: number): void {
-  const late = relate(ctx.world, flightAt(ctx.world, Math.max(0, t - 0.2) / BAR, ctx.calm), now);
+  const late = relate(ctx.world, flightAt(ctx.world, (t - 0.2) / BAR, ctx.calm), now);
   const k = ctx.calm ? 0.4 : 1;
   const sway = mulB(late.basis, ypr(0.075 * k * noise1(t * 0.55, 201), 0.05 * k * noise1(t * 0.7, 202) + 0.03));
   s.shipBasis = mixB(sway, s.shipBasis, smooth(62.5, SETTLED, t / BAR)); // steady again for the next scene

@@ -62,7 +62,8 @@ export function exitCam(t: number): ExitCam {
   const e = (x < 0.3 ? (x * x) / 0.6 : x - 0.15) / 0.85;
   const eN = 0.74 * e + 0.26 * Math.pow(e, 12);
   fov = mix(fov, 50, smooth(184, 187, b));
-  const dEnd = PLANET_R * (1 / (1 / 960) / Math.tan(25 * RAD)); // planet is 1/960 of the width across
+  // By now this picture is on the map display, which spans 0.22 of the frame: the planet ends as one pixel of 960.
+  const dEnd = PLANET_R * ((960 * 0.22) / Math.tan(25 * RAD));
   const alt = ALT * Math.pow(dEnd / ALT, eN);
   const face = smoother(183.7, 187.1, b);
   pitch = mix(pitch, -90, face);
