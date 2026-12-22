@@ -30,8 +30,9 @@ const M_ROCK_FLOOR = 27u;
 const M_BEAM = 28u;
 const M_WOOD = 29u;
 const M_EYE_IRIS = 30u;
+const M_DOOR_ACCESS = 31u;
 // x base ramp, y second ramp, z gloss
-const MATERIAL_META = array<vec3f, 31>(
+const MATERIAL_META = array<vec3f, 32>(
   vec3f(0.0, 1.0, 0.05), // rock_a
   vec3f(1.0, 0.0, 0.1), // rock_b
   vec3f(0.0, 7.0, 0.35), // rock_vein
@@ -63,6 +64,7 @@ const MATERIAL_META = array<vec3f, 31>(
   vec3f(2.0, 3.0, 0.45), // beam
   vec3f(3.0, 0.0, 0.15), // wood
   vec3f(15.0, 10.0, 1.0), // eye_iris
+  vec3f(2.0, 5.0, 0.55), // door_access
 );
 // Blinking for lamps and consoles: 0 or 1 per 8x8 texel block, stepping with `beat`. About a third of blocks blink.
 fn materialBlink(uv: vec2f, seed: f32, beat: f32) -> f32 {

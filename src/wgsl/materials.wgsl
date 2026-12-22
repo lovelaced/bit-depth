@@ -210,7 +210,7 @@ fn m_grate() {
     if ((lx == 3.0 && ly > 3.0 && ly < 60.0) || (ly == 3.0 && lx > 3.0 && lx < 60.0)) { C.x = 0.26; }
   }
   let bx = X - lx; let by = Y - ly; rivet(bx + 1.0 + 1.0, by + 2.0); rivet(bx + 61.0, by + 2.0); rivet(bx + 2.0, by + 61.0); rivet(bx + 61.0, by + 61.0);
-  let ru = vn(7.0, 7.0, 141.0); if (C.y > 0.4 && ru > 0.74 && bay() < (ru - 0.70) * 6.0) { C.w = 1.0; C.x = max(C.x, 0.42); }
+  let ru = vn(7.0, 7.0, 141.0); if (C.y > 0.4 && ru > 0.80 && bay() < (ru - 0.76) * 5.0) { C.w = 1.0; C.x = max(C.x, 0.42); }
 }
 
 fn m_hazard() {
@@ -423,6 +423,45 @@ fn m_eye_iris() { // for the irises that become eyes: fills the disc, the pupil 
   if (length(d - vec2f(-14.0, -16.0)) < 5.5) { C = vec4f(1.0, 0.7, 0.8, 0.0); }
 }
 
+// The access door: one skin for every key color. Almost the whole face is second ramp, so swapping that ramp
+// makes a blue, yellow or red door. The keyhole sits on the center line and splits with the leaves.
+fn m_door_access() {
+  let mx = select(127.0 - X, X, X < 64.0); let left = X < 64.0; let cy = Y - 63.5; let r = length(vec2f(X - 63.5, cy));
+  steel(0.34, 320.0);
+  if (Y < 2.0 || (left && mx < 2.0)) { C.x = 0.60; } if (Y > 125.0 || (!left && mx < 2.0)) { C.x = 0.14; }
+  // jamb lights, broken into tubes
+  recess(3.0, 8.0, 9.0, 119.0, 0.10, 0.36); recess(118.0, 8.0, 124.0, 119.0, 0.10, 0.36);
+  if (mx >= 5.0 && mx <= 7.0 && Y >= 10.0 && Y <= 117.0 && md(Y - 10.0, 18.0) < 16.0) { emit(select(0.80, 1.0, mx == 6.0), select(0.6, 1.0, mx == 6.0)); }
+  // four big enamel fields, corners cut around the lock
+  let ay = abs(cy); let oct = max(max(abs(X - 63.5), ay), (abs(X - 63.5) + ay) * 0.7071);
+  let k = min(min(min(mx - 12.0, 56.0 - mx), min(56.0 - ay, ay - 3.0)), oct - 36.0);
+  if (k >= 0.0) {
+    C = vec4f(0.60, 0.68, 0.05, 1.0); grime(0.05, 321.0);
+    let top = select(ay - 3.0 == k, 56.0 - ay == k, cy < 0.0) || (oct - 36.0 == k && cy > 0.0); let bot = select(56.0 - ay == k, ay - 3.0 == k, cy < 0.0) || (oct - 36.0 == k && cy < 0.0);
+    let lf = select(56.0 - mx == k, mx - 12.0 == k, left);
+    if (k < 2.0) { C.x += select(select(-0.20, 0.18, lf), select(0.22, -0.24, bot), top || bot); }
+    else if (k < 4.0) { C.x -= 0.10; } // sunk line inside the bevel
+    else { let band = md(mx + ay * 0.6, 40.0); if (band < 7.0) { C.x += 0.09; } } // enamel sheen
+  }
+  // seam lights above and below the lock
+  if (mx >= 57.0 && oct > 35.0 && Y > 5.0 && Y < 122.0) { C = vec4f(0.12, 0.4, 0.0, 0.0); if (mx >= 59.0 && mx <= 61.0 && md(ay, 9.0) < 7.0) { emit(select(0.80, 1.0, mx == 60.0), select(0.6, 1.0, mx == 60.0)); } }
+  // lock plate
+  if (oct < 35.0) {
+    C = vec4f(0.44, 0.84, 0.0, 0.0); grime(0.05, 322.0); let l = dot(vec2f(X - 63.5, cy) / max(r, 1.0), vec2f(-0.6, -0.8));
+    if (oct > 32.5) { C.x = 0.46 + 0.32 * l; } else if (oct > 29.5 && oct < 31.0) { C.x = 0.26; }
+    if (r < 26.0) { C.x = 0.44 - 0.30 * l; C.y = 0.7; }
+    if (r < 24.0) { emit(select(0.66, 0.80, r < 22.0 - bay() * 3.0), 0.50); }
+    let hole = length(vec2f(X - 63.5, cy + 6.0)) < 8.2 || (cy > -2.0 && cy < 15.0 && abs(X - 63.5) < 3.2 + (cy + 2.0) * 0.30);
+    let hx = X; let hy = Y; if (hole && r < 24.0) { C = vec4f(0.05, 0.2, 0.0, 0.0); }
+    let rim = length(vec2f(X - 63.5, cy + 6.0)) < 9.8 || (cy > -2.0 && cy < 16.6 && abs(X - 63.5) < 4.8 + (cy + 2.0) * 0.30);
+    if (rim && !hole && r < 24.0) { emit(1.0, 1.0); }
+  } else if (oct < 36.0) { C.x *= 0.4; C.z = 0.0; }
+  bolt(63.0 - 29.0 + 3.0, 63.0, 0.46); bolt(64.0 + 29.0 - 3.0, 63.0, 0.46);
+  if (oct < 58.0 || Y < 120.0) { if (X == 63.0) { C = vec4f(0.04, 0.2, 0.0, 0.0); } }
+  bolt(18.0, 13.0, 0.45); bolt(109.0, 13.0, 0.45); bolt(18.0, 114.0, 0.45); bolt(109.0, 114.0, 0.45);
+  drip(18.0, 17.0, 12.0, 1.4, 0.0); drip(96.0, 57.0, 5.0, 1.2, 0.0); scratches(10.0, 323.0);
+}
+
 @compute @workgroup_size(8, 8) fn paint(@builtin(global_invocation_id) id: vec3u) {
   X = f32(id.x); Y = f32(id.y); C = vec4f(0.5, 0.5, 0.0, 0.0);
   switch id.z {
@@ -433,7 +472,7 @@ fn m_eye_iris() { // for the irises that become eyes: fills the disc, the pupil 
     case 16u: { m_pipe_wall(); } case 17u: { m_cable_wall(); } case 18u: { m_concrete_worn(); } case 19u: { m_rust_plate(); }
     case 20u: { m_floor_tread(); } case 21u: { m_machine_side(); } case 22u: { m_iris_blade(); } case 23u: { m_flesh_a(); }
     case 24u: { m_flesh_b(); } case 25u: { m_rib_bone(); } case 26u: { m_water_surface(); } case 27u: { m_rock_floor(); }
-    case 28u: { m_beam(); } case 29u: { m_wood(); } case 30u: { m_eye_iris(); } default: {}
+    case 28u: { m_beam(); } case 29u: { m_wood(); } case 30u: { m_eye_iris(); } case 31u: { m_door_access(); } default: {}
   }
   let t = clamp(C.x, 0.02, 1.0);
   // Stored albedo is linear. The painter works in perceived tone, which the quantizer's gamma restores.

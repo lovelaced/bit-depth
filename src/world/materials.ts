@@ -55,6 +55,8 @@ export const MATERIALS = {
   beam: m(RAMP.STEEL, RAMP.RUST, 0.45),
   wood: m(RAMP.RUST, RAMP.ROCK, 0.15),
   eye_iris: m(RAMP.WHITE, RAMP.ACID, 1.0),
+  /** Locked access doors. Override the second ramp for each key color. Splits at u = 0.5. */
+  door_access: m(RAMP.STEEL, RAMP.COLD, 0.55),
 } as const satisfies Record<string, MaterialMeta>;
 
 export type MaterialName = keyof typeof MATERIALS;

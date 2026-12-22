@@ -16,7 +16,7 @@ fn grey(v: f32) -> GOut { return GOut(vec4f(untone(v), 0.0, 0.0, 100.0), vec4u(W
   if (v >= 100.0) { // overview, 1:1
     let q = p - vec2f(16.0, 6.0); let c = floor(q / 132.0); let k = i32(c.x + c.y * 7.0) + i32(v - 100.0) * 28;
     let l = q - c * 132.0;
-    if (any(q < vec2f(0.0)) || c.x > 6.0 || k > 30 || any(l >= vec2f(128.0))) { return grey(0.0); }
+    if (any(q < vec2f(0.0)) || c.x > 6.0 || k > 31 || any(l >= vec2f(128.0))) { return grey(0.0); }
     return flat_((l + 0.5) / 128.0, k);
   }
   let layer = i32(v);
@@ -29,6 +29,26 @@ fn grey(v: f32) -> GOut { return GOut(vec4f(untone(v), 0.0, 0.0, 100.0), vec4u(W
     return grey(select(select(t.a, t.b, i == 1.0), t.g, i == 0.0));
   }
   return grey(0.0);
+}
+
+// The sign atlas: user[0].y zoom, zw scroll in texels.
+@fragment fn atlas(@builtin(position) pos: vec4f) -> GOut {
+  let q = floor(pos.xy / F.user[0].y) + F.user[0].zw; if (any(q >= vec2f(1024.0))) { return grey(0.0); }
+  let v = textureLoad(signs, vec2i(q), 0).r; if (v == 0.0) { return grey(select(0.10, 0.14, (i32(q.x / 4.0) + i32(q.y / 4.0)) % 2 == 0)); }
+  let lit = v > 0.999; let r = select(WHITE, SODIUM, lit);
+  return GOut(vec4f(untone(v), select(0.0, 0.5, lit), 0.0, 100.0), vec4u(r, r, FLAG_NOEDGE, 0u), vec4f(0.5, 0.5, 0.0, 0.0));
+}
+// Access doors in three key colors at four distances.
+@fragment fn doors(@builtin(position) pos: vec4f) -> GOut {
+  let p = floor(pos.xy); var k = 0; var o = vec2f(0.0); var size = 0.0;
+  if (p.y < 300.0) { k = i32(p.x / 320.0); o = vec2f(f32(k) * 320.0 + 32.0, 22.0); size = 256.0; }
+  else if (p.y < 450.0) { k = i32(p.x / 160.0); o = vec2f(f32(k) * 160.0 + 16.0, 312.0); size = 128.0; }
+  else { k = i32(p.x / 80.0); o = vec2f(f32(k) * 80.0 + 10.0, 466.0); size = select(60.0, 32.0, k > 5); }
+  let uv = (p - o + 0.5) / size; if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return grey(0.0); }
+  let layer = select(M_DOOR_ACCESS, M_DOOR_SKIN, p.y >= 300.0 && k % 6 > 2); let t = textureSampleLevel(materials, nearestRepeat, uv, layer, log2(128.0 / size));
+  var second = array<u32, 3>(COLD, HAZARD, TRIM)[k % 3]; if (layer == M_DOOR_SKIN) { second = HAZARD; }
+  let r = select(STEEL, second, t.a > 0.5);
+  return GOut(vec4f(untone(pow(t.r, 1.0 / 1.7)), t.b * 0.7, 0.0, 100.0), vec4u(r, r, FLAG_NOEDGE, 0u), vec4f(0.5, 0.5, 0.0, 0.0));
 }
 
 // A corridor 8 m wide and 8 m high, built from the tiles, lit like the game would.
