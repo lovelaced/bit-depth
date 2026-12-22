@@ -26,27 +26,28 @@ fn powder(od: f32) -> f32 { return 1.0 - exp(-od * 2.0); }
   if (outer.y < max(outer.x, 0.0)) { return res; }
   let t0 = max(outer.x, 0.0);
   let gnd = raySphere(ro, rd, RP + CLOUD_BASE * 0.95);
-  let t1 = select(outer.y, gnd.x, gnd.y > gnd.x && gnd.x > 0.0);
+  let solid = raySphere(ro, rd, RP); // rays that only dip under the cloud base come out again on the far side
+  let t1 = select(outer.y, gnd.x, solid.y > solid.x && solid.x > 0.0);
   let c = dot(rd, X.sun);
   // Three scattering orders with ever softer phase functions (after Wrenninge).
   let ph0 = mix(hg(c, 0.80), hg(c, -0.18), 0.30) * 1.0; let ph1 = mix(hg(c, 0.45), hg(c, -0.1), 0.35); let ph2 = 1.0 / (4.0 * EXPI);
   let px = 2.0 * X.tanY / X.cloudRes.y; // km of pixel per km of distance
-  let span = t1 - t0; let slope = max(abs(dot(rd, normalize(ro + rd * t0))), 0.03);
-  let fine = clamp(span / 110.0, 0.15, 1.7);
+  let span = t1 - t0;
+  let fine = clamp(max(span / 110.0, px * t0 * 1.1), 0.18, 1.7); // no finer than the pixels can show
   var t = t0 + fine * ihash(pos.xy) * 0.35; var last = t; var inside = false; var T = 1.0; var L = vec3f(0.0); var dw = 0.0; var ds = 0.0;
   let sigma = 1.7;
-  for (var i = 0; i < 170 && t < t1; i++) {
+  for (var i = 0; i < 220 && t < t1; i++) {
     let p = ro + rd * t; let r = length(p); let h = r - RP; let up = p / r;
     let foot = px * t; let muv = mapUV(up);
-    let w = textureSampleLevel(weatherT, samp, muv, clamp(log2(foot / 0.75), 0.0, 6.0));
+    let wl = clamp(log2(foot / 0.75), 0.0, 6.0); let w = textureSampleLevel(weatherT, samp, muv, wl);
     let top = deckTop(w);
     if (h > top) { // above the local deck: fall toward it
-      inside = false; last = t; t += max(fine, (h - top) * 0.34 / slope); continue;
+      inside = false; last = t; t += max(fine, min((h - top) * 0.34 / max(abs(dot(rd, up)), 0.03), 2.2 + (h - top) * 1.3)); continue;
     }
     if (!inside) { // just crossed the deck: find the exact surface so silhouettes stay clean
       inside = true; var a = last; var b = t;
       for (var k = 0; k < 5; k++) {
-        let m = 0.5 * (a + b); let q = ro + rd * m; let qr = length(q); let qw = textureSampleLevel(weatherT, samp, mapUV(q / qr), 0.0);
+        let m = 0.5 * (a + b); let q = ro + rd * m; let qr = length(q); let qw = textureSampleLevel(weatherT, samp, mapUV(q / qr), wl);
         if (qr - RP > deckTop(qw)) { a = m; } else { b = m; }
       }
       if (b < t - fine * 0.1) { t = b; continue; }
@@ -57,7 +58,7 @@ fn powder(od: f32) -> f32 { return 1.0 - exp(-od * 2.0); }
       let mu = dot(up, X.sun);
       var od = sunOD(mapUV((p + X.sun * 1.6) / length(p + X.sun * 1.6)), h + 1.6 * mu);
       // Two near steps with full detail give crisp self-shadowing on top of the baked long shadows.
-      for (var k = 0; k < 2; k++) {
+      for (var k = 0; k < 2 && foot < 2.0; k++) {
         let q = p + X.sun * (0.35 + 0.9 * f32(k)); let qr = length(q);
         let qw = textureSampleLevel(weatherT, samp, mapUV(q / qr), 0.0);
         od += density(q, qr, qw, lod) * sigma * select(0.45, 0.9, k == 1);

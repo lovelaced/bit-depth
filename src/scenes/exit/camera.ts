@@ -14,8 +14,8 @@ const toward = (el: number): V3 => [Math.cos(el) * Math.sin(SUN_AZ), Math.sin(el
 export const SUN: V3 = toward(SUN_EL);
 export const SUN_SEEN: V3 = toward(SUN_SEEN_EL);
 /** Key light for the ship and the lettering, swung wide of the real sun so faces catch some of it. */
-const KEY_EL = 17 * RAD;
-const KEY_AZ = 56 * RAD;
+const KEY_EL = 20 * RAD;
+const KEY_AZ = 90 * RAD;
 export const KEY: V3 = [Math.cos(KEY_EL) * Math.sin(KEY_AZ), Math.sin(KEY_EL), Math.cos(KEY_EL) * Math.cos(KEY_AZ)];
 
 export interface ExitCam {
@@ -51,15 +51,16 @@ export function exitCam(t: number): ExitCam {
   let roll = mix(-9, 1.5, smoother(176, 180, b));
   // Slow drift through the credits: more planet each time.
   pitch += mix(0, -2.5, smoother(179.0, 181.5, b)) + mix(0, -2.5, smoother(181.5, 183.8, b));
-  yaw += mix(0, -31, smoother(179.0, 181.7, b)) + mix(0, -5, smoother(181.5, 184.5, b));
+  yaw += mix(0, -25, smoother(178.0, 180.8, b)) + mix(0, -15, smoother(180.9, 183.6, b));
   roll += 1.2 * Math.sin((b - 178) * 0.7) * smooth(178, 180, b);
   let fov = mix(104, 66, smoother(176, 178.2, b));
   fov = mix(fov, 60, smooth(179, 184, b));
 
   // The retreat: rise, turn toward the planet's face, and swing to its sunlit side.
   const x = clamp((b - 183.6) / (190 - 183.6));
-  const e = x < 0.45 ? (x * x) / 0.9 * 1.0 : 0.225 + (x - 0.45); // quadratic in, then constant rate
-  const eN = e / 0.775;
+  // Ease in, then recede at a constant rate, then drop away in the last half bar: a small disc at 189.5, a point at 190.
+  const e = (x < 0.3 ? (x * x) / 0.6 : x - 0.15) / 0.85;
+  const eN = 0.74 * e + 0.26 * Math.pow(e, 12);
   fov = mix(fov, 50, smooth(184, 187, b));
   const dEnd = PLANET_R * (1 / (1 / 960) / Math.tan(25 * RAD)); // planet is 1/960 of the width across
   const alt = ALT * Math.pow(dEnd / ALT, eN);
@@ -78,7 +79,7 @@ export function exitCam(t: number): ExitCam {
   const s = t - 176 * BAR;
   const white = s <= 0 ? 1 : Math.exp(-Math.pow(s / 0.17, 1.6));
   const adapt = 1 + 5.5 * Math.exp(-Math.max(s, 0) / 0.24);
-  const exposure = 2.6 * adapt * mix(1, 0.72, smooth(185, 187.5, b));
+  const exposure = 2.6 * adapt * mix(1, 0.96, smooth(185, 187.5, b));
 
   // Below a few pixels, hand over to an exact disc.
   const r = PLANET_R / Math.sqrt(Math.max((PLANET_R + alt) ** 2 - PLANET_R ** 2, 1)) / Math.tan((fov / 2) * RAD) / 2;

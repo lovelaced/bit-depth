@@ -1,6 +1,8 @@
 // Scene 8. The only part of the demo with real color: linear HDR at the output's own resolution.
+import { dot, smooth } from '../../engine/math.ts';
 import type { Gpu } from '../../gpu/device.ts';
 import { shader } from '../../gpu/shader.ts';
+import { score } from '../../score/index.ts';
 import { exitCam, SUN, SUN_SEEN } from './camera.ts';
 import { LocalScene } from './local.ts';
 
@@ -26,6 +28,7 @@ export class ExitScene {
   private pipes!: Record<string, GPURenderPipeline>;
   private groups!: Record<string, GPUBindGroup>;
   private hdr: GPUTextureView;
+  private graded: GPUTextureView; // display values before edge smoothing
   private local!: LocalScene;
   private cloud: [GPUTextureView, GPUTextureView];
   private bloom: GPUTextureView[] = [];
@@ -49,6 +52,7 @@ export class ExitScene {
     this.texture = tex('exit-out', 'rgba8unorm', w, h, RT | GPUTextureUsage.COPY_SRC);
     this.view = this.texture.createView();
     this.hdr = tex('exit-hdr', HDR, w, h).createView();
+    this.graded = tex('exit-graded', HDR, w, h).createView();
     this.cloud = [tex('exit-cloud', HDR, this.cw, this.ch).createView(), tex('exit-cloud-d', 'r32float', this.cw, this.ch).createView()];
     for (let i = 0; i < BLOOMS; i++) {
       this.bloom.push(tex(`exit-bloom${i}`, HDR, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1))).createView());
@@ -200,14 +204,15 @@ export class ExitScene {
     const upBlend: GPUBlendState = {
       color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' },
     };
-    const names = ['clouds', 'planet', 'first', 'down', 'up', 'film', 'blit'];
+    const names = ['clouds', 'planet', 'first', 'down', 'up', 'film', 'finish', 'blit'];
     const made = await Promise.all([
       pipe('clouds', clouds, 'clouds', null, [{ format: HDR }, { format: 'r32float' }]),
       pipe('planet', planet, 'planet', lPlanet, [{ format: HDR }]),
       pipe('bloom-first', post, 'first', lOne, [{ format: HDR }]),
       pipe('bloom-down', post, 'down', lOne, [{ format: HDR }]),
       pipe('bloom-up', post, 'up', lOne, [{ format: HDR, blend: upBlend }]),
-      pipe('film', post, 'film', lTwo, [{ format: 'rgba8unorm' }]),
+      pipe('film', post, 'film', lTwo, [{ format: 'rgba16float' }]),
+      pipe('finish', post, 'finish', lOne, [{ format: 'rgba8unorm' }]),
       pipe('blit', post, 'blit', lDbg, [{ format: 'rgba8unorm' }]),
     ]);
     this.pipes = Object.fromEntries(names.map((n, i) => [n, made[i]]));
@@ -216,6 +221,7 @@ export class ExitScene {
     this.groups = {
       planet: bg(lPlanet, { 0: this.cloud[0], 1: this.cloud[1], 2: this.local.view }),
       first: bg(lOne, { 0: this.hdr }),
+      finish: bg(lOne, { 0: this.graded }),
       film: bg(lTwo, { 0: this.hdr, 1: this.bloom[0], 3: this.bloom[4] }),
     };
     this.bloom.forEach((b, i) => (this.groups[`b${i}`] = bg(lOne, { 0: b })));
@@ -242,7 +248,15 @@ export class ExitScene {
     u.set([this.w, this.h, this.cw, this.ch], 56);
     u.set([cam.stars, cam.dot, cam.dotR * this.w, 0], 60);
     u.set(SUN_SEEN, 84);
+    const z = dot(SUN_SEEN, cam.basis.f);
+    const sx = dot(SUN_SEEN, cam.basis.r) / Math.max(z, 0.01) / tanX;
+    const sy = dot(SUN_SEEN, cam.basis.u) / Math.max(z, 0.01) / ((tanX * this.h) / this.w);
+    u[63] = z > 0.1 ? smooth(1.12, 0.96, Math.max(Math.abs(sx), Math.abs(sy))) * cam.stars : 0;
+    u[64] = sx * 0.5 + 0.5;
+    u[65] = 0.5 - sy * 0.5;
     this.local.update(t, cam, u, tanX, (tanX * this.h) / this.w);
+    u[67] = score.lanes.chord.env(t, 1.4);
+    u[79] = score.lanes.lead.env(t, 0.45);
     if (this.debug) {
       u[19] = this.debug.zoom;
       u[64] = this.debug.u;
@@ -276,7 +290,8 @@ export class ExitScene {
     pass('bloom', [this.bloom[0]], 'first', 'first', 'clear', [4]);
     for (let i = 1; i < BLOOMS; i++) pass('bloom', [this.bloom[i]], 'down', `b${i - 1}`);
     for (let i = BLOOMS - 1; i > 0; i--) pass('bloom', [this.bloom[i - 1]], 'up', `b${i}`, 'load');
-    pass('film', [this.view], 'film', 'film', 'clear', [undefined, 5]);
+    pass('film', [this.graded], 'film', 'film');
+    pass('finish', [this.view], 'finish', 'finish', 'clear', [undefined, 5]);
     if (timed) {
       enc.resolveQuerySet(this.ts!.set, 0, 8, this.ts!.resolve, 0);
       enc.copyBufferToBuffer(this.ts!.resolve, 0, this.ts!.read, 0, 64);
