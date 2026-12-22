@@ -6,7 +6,7 @@ import { BAR, DURATION, SCENES } from '../src/timeline.ts';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const MOMENTS: readonly (readonly [number, string])[] = [
   [0, 'Opening drone'], [9, 'Blue key and door'], [24, 'Acid enters alone'], [32, 'The wall breathes'], [38, 'Blackout'], [56, 'Two acid lines'],
-  [64, 'Two worlds'], [80, 'Three rooms'], [92, 'The eyes open'], [101, 'One missile, then silence'], [104, 'The Keeper hatches'], [108, 'Shockwaves'],
+  [64, 'Two worlds'], [80, 'Three rooms'], [92, 'Our ship powers up'], [101, 'One missile, then silence'], [104, 'The warship wakes'], [108, 'Shockwaves'],
   [116, 'The mix melts'], [128, 'Folded bars'], [134, 'Frozen blast'], [138, 'Slam'], [144, 'Hats and sub'], [150, 'Color drains'], [152, 'Escape, 16-bit'],
   [164, '4-bit'], [168, '2-bit'], [172, '1-bit'], [175, 'The last pixel, then color'], [188, 'Into the loop'],
 ];

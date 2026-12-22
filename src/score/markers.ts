@@ -16,6 +16,7 @@ export type MarkerKind =
   | 'nest' // we fall through the map screen of the next ship inside (value = depth, 1 first)
   | 'missile' // a missile leaves the ship
   | 'impact' // a missile lands (value = strength 0..1)
+  | 'shotdown' // the warship's guns hit our missile in flight
   | 'crack' // the reactor cracks
   | 'peel' // walls start peeling into the swarm
   | 'roar' // the warship's horn and engines (value = strength)
@@ -148,6 +149,7 @@ export const MARKERS: readonly Marker[] = [
   m('laser', 108.5, 0, 0.5),
   m('laser', 109, 1, 0.5),
   m('laser', 109.5, 2, 0.5), // shoots down our first missile
+  m('shotdown', 109.75),
   m('plasmaburst', 110.5, 8),
   m('laser', 111, 0, 0.5),
   m('laser', 111.5, 1, 0.5),
