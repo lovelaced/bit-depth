@@ -438,6 +438,14 @@ function build(): Song {
     ['A0:4 A4:4 A10:4 A12:4', 'A0:4 A4:4 A26:4 A12:4', 'A0:3 A0:3 A4:4 A10:2 A12:4', 'A0:4 A4:2 A4:2 A10:2 A12:2 A28:2 A28:2'],
     ['A0:4 A4:4 A10:4 A12:4', 'A0:4 A4:4 A10:2 A10:2 A12:4', 'A0:4 A4:4 A10:4 A12:4', 'A0:2 A4:2 A0:2 A4:2 A12:1 A12:1 A12:1 A12:1 A28:2 A28:2'],
   ];
+  // A second line answers the siren while there are still enough colors to carry two.
+  const COUNTER = [
+    '. . D4! . . F4 . . . D4! . F4 . . A4!~ F4',
+    '. . D4! . . F4 . . . Bb3! . D4 . . F4!~ D4',
+    '. . Bb3! . . D4 . . . G4! . F4 . . D4!~ Bb3',
+    '. . Eb4! . . G4 . . . A3! . C4 . . Eb4!~ C4',
+  ];
+  for (let b = 156; b < 164; b++) acid(b, COUNTER[b % 4], { voice: 1, wave: 1, vel: b < 160 ? 0.55 : 0.75, open: 0.58, res: 0.72, drive: 0.6, env: 0.4, decay: 0.14, send: 0.35 });
   for (let b = 152; b < 172; b++) {
     const stage = (b - 152) >> 2;
     const i = (b - 152) % 4;
@@ -497,7 +505,7 @@ function build(): Song {
   const home = (bar: number, stretch: number, up: number, vel: number, kind: string, hold: number): void =>
     MOTIF_STEPS.forEach((p, i) => lead(bar, p * stretch, (i === 4 ? hold : (MOTIF_STEPS[i + 1] - p) * stretch) * 1.02, MOTIF_EXIT[i] + up, kind, vel, i / 4));
   home(176, 2, 12, 1, 'horn', 8);
-  home(180, 2, 12, 0.85, 'horn', 8);
+  home(180, 2, 12, 0.95, 'horn', 8);
   home(184, 4, 12, 0.6, 'bell', 16);
   for (const [b, p, a] of [[178, 4, 'B5'], [178, 12, 'A5'], [179, 4, 'F#5'], [182, 6, 'D6'], [183, 4, 'E6'], [183, 10, 'C#6'], [188, 8, 'A5'], [189, 8, 'D5']] as const) lead(b, p, 6, n(a), 'bell', b > 187 ? 0.32 : 0.5);
 

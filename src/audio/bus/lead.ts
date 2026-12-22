@@ -189,13 +189,13 @@ function simple(e: NoteEv, seed: number, put: Sink, wet: (n: number, x: number, 
       // Warm and wide: saws through a filter that opens with the breath, doubled by a pure tone.
       const len = S(e.dur + 0.9);
       const p = Array.from({ length: 7 }, () => r.uni());
-      const det = [-0.13, -0.075, -0.03, 0, 0.035, 0.08, 0.14];
+      const det = [-0.1, -0.06, -0.025, 0, 0.03, 0.065, 0.105];
       const fl = new Svf(1500, 0.8), fr = new Svf(1500, 0.8);
       let ps = 0;
       for (let i = 0; i < len; i++) {
         const t = i / SR;
         const vib = 0.09 * Math.min(1, Math.max(0, t - 0.25) / 0.4) * sin1(t * 5.1);
-        const env = (1 - Math.exp(-t / 0.028)) * (t < e.dur ? 1 : Math.exp(-(t - e.dur) / 0.22));
+        const env = (1 - Math.exp(-t / 0.028)) * (t < e.dur ? 1 : Math.exp(-(t - e.dur) / 0.085));
         let l = 0, rr = 0;
         for (let k = 0; k < 7; k++) {
           const fk = f * 2 ** ((det[k] + vib) / 12);
@@ -208,12 +208,12 @@ function simple(e: NoteEv, seed: number, put: Sink, wet: (n: number, x: number, 
           const hz = 900 + 5200 * env * (0.55 + 0.45 * Math.exp(-t / 0.5));
           fl.set(hz, 0.9); fr.set(hz, 0.9);
         }
-        const tone = (sin1(ps) + 0.3 * sin1(ps * 2)) * 0.55;
+        const tone = (sin1(ps) + 0.3 * sin1(ps * 2)) * 0.95;
         const g = env * e.vel * 0.155;
         const x = (fl.run(l) + tone) * g;
         const y = (fr.run(rr) + tone) * g;
         put(n0 + i, x, y);
-        wet(n0 + i, x * 0.6, y * 0.6);
+        wet(n0 + i, x * 0.26, y * 0.26);
       }
       break;
     }

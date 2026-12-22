@@ -68,7 +68,7 @@ export function beeperBits(): Uint8Array {
         const u = (i - L.from) / L.len;
         const t = (i - L.from) / BEEP_RATE;
         const goal = mtof(L.e.note + (L.e.to - L.e.note) * Math.max(0, u * 2 - 1) + 0.28 * Math.min(1, t / 0.12) * Math.sin(t * 44));
-        leadF += (goal - leadF) * 0.00055;
+        leadF += (goal - leadF) * 0.0013;
         const duty = 0.5 - 0.32 * u;
         // Two pulses a hair apart in pitch, crossed with XOR, sweep against each other like a chorus.
         pl1 += (leadF * 4) / BEEP_RATE; pl1 -= Math.floor(pl1);
@@ -89,7 +89,7 @@ export function beeperBits(): Uint8Array {
         const u = (i - A.from) / A.len;
         // Each step splits in two: the note, then the note an octave up. Fading duty stands in for volume.
         pa += (mtof(A.e.note + (u > 0.5 ? 12 : 0)) * 4) / BEEP_RATE; pa -= Math.floor(pa);
-        b = pa < A.e.vel * (0.5 - 0.42 * ((u * 2) % 1)) ? 1 : 0;
+        b = pa < A.e.vel * (0.34 - 0.28 * ((u * 2) % 1)) ? 1 : 0;
       }
     } else {
       const H = T.hat[ix.hat];
@@ -98,7 +98,7 @@ export function beeperBits(): Uint8Array {
       if (ht < 0.018 * (H ? H.e.vel : 0)) b = noise;
       else if (nt < 0.12 && N) b = noise & (rng.uni() < 1 - nt / 0.12 ? 1 : 0);
       else if (kt < 0.13) { pk += ((44 + 20 * Math.exp(-kt / 0.03)) * 4) / BEEP_RATE; pk -= Math.floor(pk); b = pk < 0.5 ? 1 : 0; }
-      else if (E && i - E.from - echoDelay < E.len) { pe += (mtof(E.e.note) * 4) / BEEP_RATE; pe -= Math.floor(pe); b = pe < 0.3 ? 1 : 0; }
+      else if (E && i - E.from - echoDelay < E.len) { pe += (mtof(E.e.note) * 4) / BEEP_RATE; pe -= Math.floor(pe); b = pe < 0.07 ? 1 : 0; }
     }
     bits[i] = b;
   }

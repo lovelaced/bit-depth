@@ -255,6 +255,14 @@ export function master(m: Stereo, beeper: Stereo, onStep?: (u: number) => void):
     out.L[BEEP_FROM + i] = beeper.L[i] * 0.45;
     out.R[BEEP_FROM + i] = beeper.R[i] * 0.45;
   }
+  // Each time the escape loses colors the signal drops out for half a sixteenth first, then slams back smaller.
+  for (const st of ESCAPE_STAGES.slice(1)) {
+    const end = B(st.bar), len = 2250, f = 96;
+    for (let i = 0; i < len; i++) {
+      const k = i < f ? 1 - i / f : 0;
+      out.L[end - len + i] *= k; out.R[end - len + i] *= k;
+    }
+  }
   // Bar 103: after the blow, nothing. Not quiet, nothing.
   const z0 = B(103.25), z1 = B(104);
   for (let i = 0; i < 240; i++) { out.L[z0 - 240 + i] *= 1 - i / 240; out.R[z0 - 240 + i] *= 1 - i / 240; }
