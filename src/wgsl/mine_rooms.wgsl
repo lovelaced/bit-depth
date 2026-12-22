@@ -195,7 +195,7 @@ fn roomSurface(h: Hit, n: vec3f, foot: f32, facing: f32) -> RoomSurf {
       let l = vec2f(q.z - (round(q.z / 9.5 - 0.5) + 0.5) * 9.5, q.y - LAMP_Y + 0.9); let k = exp(-l.x * l.x * 0.16 - l.y * l.y * 0.13);
       o.emit = max(o.emit, 0.55 * k * o.m.albedo); if (k > 0.45 && o.m.mask < 0.5) { o.m.ramp = select(o.m.ramp, ACID, hash21(o.m.texel) < (k - 0.45) * 1.6); }
     }
-    if (rise < 0.14 && kind != K_HIGH) { o.m.mask = 0.0; o.m.ramp = VEIN_B; o.emit = 0.22; } // the water's edge
+    if (abs(rise) < 0.14 && kind != K_HIGH) { o.m.mask = 0.0; o.m.ramp = VEIN_B; o.emit = 0.22; } // the water's edge
     return o;
   }
   if (room == 1u) { // frozen: shards on the walls, spikes above, snow on every ledge

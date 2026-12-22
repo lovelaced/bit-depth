@@ -4,7 +4,7 @@
 // Glass notes make the frost glint. The organ stirs the pianos. Snares push the other ship's engines.
 // Hats, ticks and the sub are left alone.
 import { MeshLayer } from '../engine/meshlayer.ts';
-import { PALETTES } from '../engine/palettes.ts';
+import { PALETTES, mixPalettes } from '../engine/palettes.ts';
 import type { FrameState, Layer } from '../engine/types.ts';
 import { score } from '../score/index.ts';
 import { CIRCUIT, distanceAtBar } from '../world/speed.ts';
@@ -14,7 +14,8 @@ import { addGhost, besidePose, drawGhost } from './geometry/ghost.ts';
 import { ROOM_PALETTES } from './geometry/palettes.ts';
 import { glance } from './geometry/glance.ts';
 import { flyIn } from './inbound.ts';
-import { mix, smooth } from './util.ts';
+import { mix, smooth, sub } from './util.ts';
+import { packedMine } from './worlds.ts';
 
 export async function createGeometry(ctx: Ctx): Promise<Scene> {
   const own = new MeshLayer(ctx.gpu);
@@ -37,6 +38,8 @@ export async function createGeometry(ctx: Ctx): Promise<Scene> {
       const turn = bar < 80 ? -1 : (distanceAtBar(bar) - start) / CIRCUIT;
       const room = bar < 80 ? -1 : Math.min(3, Math.floor(turn + 1e-6)) % 3;
       s.palette.a.set(room < 0 ? PALETTES.meat : ROOM_PALETTES[room]);
+      // Bar 72.0 continues the last frame of the two worlds: same colors, same levels. Ours arrive within a beat.
+      if (bar < 72.25) mixPalettes(s.palette.a, packedMine, PALETTES.meat, smooth(72, 72.25, bar));
       s.palette.b.set(ROOM_PALETTES[(room + 1) % 3]);
       u[0] = room;
 
@@ -55,7 +58,7 @@ export async function createGeometry(ctx: Ctx): Promise<Scene> {
           const snare = L.snare.env(t, 0.14);
           drawGhost(own, s, besidePose(ctx.world, bar, flight, ctx.calm), t, snare);
         }
-        u[3] = 1;
+        u[3] = smooth(72, 73, bar); // the glow behind the windows
       }
 
       // ---- The hall ----
@@ -81,6 +84,9 @@ export async function createGeometry(ctx: Ctx): Promise<Scene> {
         s.ambient = mix(0.039, [0.045, 0.16, 0.075][Math.max(0, room)], hall);
       }
       s.mineLamps?.();
+      if (hall > 0) { // the rooms are bright: keep their lamps from bleaching the displays as we pass
+        for (const l of s.lights) if (l.meshOnly) l.lum *= mix(1, 0.6 * smooth(1, 10, Math.hypot(...sub(l.pos, s.shipPos))), hall);
+      }
       return s;
     },
   };
