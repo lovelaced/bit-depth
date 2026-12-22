@@ -24,6 +24,8 @@ const KINDS = [
   'nest',
   // The end of an `arm`: the weapon slams into place.
   'armlock',
+  // The warship's guns hit our missile in flight.
+  'shotdown',
 ] as const;
 export const FX = {
   ...(Object.fromEntries(KINDS.map((k, i) => [k, i + 1])) as Record<(typeof KINDS)[number], number>),

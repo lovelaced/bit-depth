@@ -222,6 +222,21 @@ function swarm(kit: Kit, e: SongFx): void {
   if (!plain) kit.air(t + 0.02, e.dur, (_, u) => 3000 - 1500 * u, 1.4, (_, u) => 0.09 * v * (1 - u), { pan: (_, u) => pan * (1 - 1.6 * u), wet });
 }
 
+/** Our missile caught in flight: a dry crack high above the bolts, then sparks. Nothing heavy, it never arrived. */
+function shotDown(kit: Kit, e: SongFx): void {
+  const { t, vel: v, pan } = e;
+  kit.air(t, 0.07, (x) => 7600 * Math.exp(-x / 0.03) + 2400, 0.9, (x) => 1.5 * v * Math.exp(-x / 0.009), { push: 2.6, pan: () => pan, wet: 0.2 });
+  kit.tone(t, 0.06, (x) => 3400 * Math.exp(-x / 0.008) + 420, (x) => 0.4 * v * Math.exp(-x / 0.012), { push: 2, pan: () => pan, wet: 0.15 });
+  kit.boom(t, 260, 120, 0.022, 0.26 * v, 0.1);
+  // The tail thins out as it falls: quick sparks at first, then the odd late one.
+  for (let k = 0; k < 20; k++) {
+    const u = k / 20;
+    const at = 0.022 + 0.42 * u ** 1.5 + 0.006 * ((k * 7) % 5);
+    const side = Math.max(-0.95, Math.min(0.95, pan + 0.7 * Math.sin(k * 2.7) * (0.3 + u)));
+    kit.air(t + at, 0.022, () => 2700 + ((k * 1931) % 3900), 2.6, (x) => 1.7 * v * (1 - u) ** 0.7 * Math.exp(-x / 0.005), { push: 1.6, pan: () => side, wet: 0.25 });
+  }
+}
+
 /** Eyes the size of doors open in the rock. Stone first, then a stare. */
 function watch(kit: Kit, e: SongFx): void {
   const { t, dur: d, vel: v } = e;
@@ -257,6 +272,7 @@ function play(kit: Kit, e: SongFx): void {
     case 'salvo': swarm(kit, e); break;
     case 'missile': kit.missile(e); break;
     case 'watch': watch(kit, e); break;
+    case 'shotdown': shotDown(kit, e); break;
     case 'slow': brake(kit, e); break;
     case 'target':
       // Two short tones a fifth apart. The song places the ticks closer and closer together.
@@ -282,13 +298,20 @@ const drums = [
 
 export function renderWeapons(): Stereo {
   const kit = makeKit(9000, 0, FULL);
-  for (const e of song.fx) if (e.direct) play(kit, e);
+  for (const e of song.fx) if (e.direct && e.kind !== 'shotdown') play(kit, e);
   const { out, send } = kit;
   rooms(send, out);
   const duck = new Ducker(drums, 0.6, 0.045);
   for (let i = 0; i < FULL; i++) {
     const g = duck.at(i);
     out.L[i] *= g; out.R[i] *= g;
+  }
+  // The one shot that lands on a snare and is over at once. Ducked, it would never be heard.
+  for (const e of song.fx) {
+    if (e.kind !== 'shotdown') continue;
+    const at = S(e.t);
+    const crack = renderDry([e], at, SR);
+    for (let i = 0; i < SR; i++) { out.L[at + i] += crack.L[i]; out.R[at + i] += crack.R[i]; }
   }
   return foldTail(out);
 }

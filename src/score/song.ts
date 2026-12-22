@@ -432,7 +432,7 @@ function build(): Song {
   /** Level of each weapon at full velocity, in dB, measured from the dry sound. */
   const LOUD: Record<string, number> = {
     arm: -8, beam: -14, watch: -3.6, slow: -10.7, charge: -40, plasma: -1.5, plasmahit: -2.5,
-    plasmaburst: -3.8, salvo: -11.3, target: -13.2, missile: -7.6,
+    plasmaburst: -3.8, salvo: -11.3, target: -13.2, missile: -7.6, shotdown: -6.6,
   };
   const fire = (bar: number, step: number, kind: string, dur: number, vel: number, value: number, o: Partial<SongFx> = {}): void => {
     const loud = kind === 'laser' ? (value === 3 ? -8.3 : -10.8) : kind === 'armlock' ? 1.7 * value - 7 : LOUD[kind];
@@ -509,6 +509,7 @@ function build(): Song {
       p += u < 1 / 3 - 1e-9 ? 4 : u < 2 / 3 - 1e-9 ? 2 : u < 5 / 6 - 1e-9 ? 1 : 0.5;
     }
   }
+  for (const m of markers('shotdown')) fire(m.bar, 0, 'shotdown', steps(5), 0.5, m.value, { pan: 0.5 });
   for (const m of markers('missile')) if (m.bar > 104) fire(m.bar, 0, 'missile', steps(m.bar >= 148 ? 24 : 12), 0.8, 1, { pan: m.bar % 4 < 2 ? -0.4 : 0.4 });
 
   // The acid steps back while the guns are talking.

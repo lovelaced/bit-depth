@@ -31,7 +31,7 @@ const rms = (x: Float32Array, y: Float32Array, from: number, to: number): number
 function weaponTests(add: Add): void {
   /** What a marker must produce: how many shots, and when each one lands, in sixteenths. */
   const plan: Record<string, (m: Marker) => number[]> = {
-    arm: () => [0], beam: () => [0], charge: () => [0], plasma: () => [0], plasmaburst: () => [0], watch: () => [0], slow: () => [0], target: () => [0],
+    arm: () => [0], beam: () => [0], charge: () => [0], plasma: () => [0], plasmaburst: () => [0], watch: () => [0], slow: () => [0], target: () => [0], shotdown: () => [0],
     laser: (m) => Array.from({ length: Math.round(m.dur * 16) }, (_, i) => i),
     salvo: (m) => Array.from({ length: m.value }, (_, i) => (i * m.dur * 16) / m.value),
     // These three are played on other buses.
