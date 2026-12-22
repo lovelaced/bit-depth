@@ -15,6 +15,7 @@ import { createAutomap, mapInside } from './scenes/automap/automap.ts';
 import { GLASS_GAIN, MapDisplay } from './scenes/automap/display.ts';
 import { createArena } from './scenes/arena/arena.ts';
 import { ExitScene } from './scenes/exit/exit.ts';
+import { HOME, homecoming, wrapped } from './scenes/homecoming.ts';
 import { buildBlock } from './scenes/numerals.ts';
 import type { Ctx, Scene } from './scenes/context.ts';
 import { BAR } from './timeline.ts';
@@ -138,10 +139,18 @@ export class Demo {
     const enc = this.gpu.device.createCommandEncoder({ label: 'frame' });
     let mode: OutputMode = this.opts.rawIndex ? 'raw-index' : 'indexed';
     let glass: GlassPlane | undefined;
-    const s = this.state(Math.min(t, 176 * BAR - 1e-4));
+    const home = bar >= HOME.from && this.exit !== null;
+    const s = this.state(home ? wrapped(t) : Math.min(t, 176 * BAR - 1e-4));
     this.ctx.cockpit.view.glass = GLASS_GAIN;
-    this.map.render(enc, t, s, this.ctx.cockpit.view, mapInside(bar));
-    if (bar >= 176 && this.exit) {
+    if (home) glass = homecoming(t, s, this.ctx.cockpit.view);
+    this.map.render(enc, home ? wrapped(t) : t, s, this.ctx.cockpit.view, mapInside(bar));
+    if (home) {
+      if (bar < HOME.pixel) {
+        this.exit!.render(enc, t);
+        if (mode === 'indexed') mode = 'exit-in-glass';
+      }
+      this.renderer.render(enc, s, this.sceneFor(0).layers(wrapped(t)), null);
+    } else if (bar >= 176 && this.exit) {
       this.exit.render(enc, t);
       mode = 'exit';
     } else {
