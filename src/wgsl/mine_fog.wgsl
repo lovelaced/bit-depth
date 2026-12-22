@@ -30,6 +30,7 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u }
       if (((*S).flags & F_LAMP_B) != 0u) { litAdd(&a, airlight(o, w.rd, 0.0, D, (*S).lampB) * lv, (*S).lampRamp.y, 1.0); }
     }
     let st = to_portal(&w) + 0.003;
+    if (((*S).flags & (F_RING | F_GALLERY)) != 0u) { roomHaze(&a, si, w.p - w.rd * T, w.rd, T, min(T + st, D)); }
     if (T + st > D) { break; }
     w.p += w.rd * st; T += st;
     if (!cross_portal(&w)) { w.p += w.rd * 0.01; T += 0.01; if (!cross_portal(&w)) { break; } }

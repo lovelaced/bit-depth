@@ -132,7 +132,8 @@ export class MineBuffers {
         data.set([r.x, r.y, r.w, r.h], o);
         // One sign texel is one wall texel, 6.25 cm.
         const along = s.sign.wall === 4 ? s.sign.along : s.sign.along * s.len;
-        data.set([along, s.sign.across, (r.w * 0.0625) / 2, (r.h * 0.0625) / 2], o + 4);
+        const k = s.sign.scale ?? 1;
+        data.set([along, s.sign.across, (r.w * 0.0625 * k) / 2, (r.h * 0.0625 * k) / 2], o + 4);
       }
     });
     const segBuf = d.createBuffer({ label: 'segs', size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });

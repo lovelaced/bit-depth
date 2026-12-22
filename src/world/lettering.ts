@@ -565,6 +565,7 @@ export function defaultSigns(): SignEntry[] {
     s('pipe_violet', 'VIOLET', 'plate', 'small'),
     s('pump', 'PUMP 3', 'plate', 'small'),
     s('valve', 'MAIN VALVE', 'plate', 'small'),
+    s('you_are_here', 'YOU ARE HERE', 'panel'),
     ...CREDITS.map((c, i) => s(`credit${i}`, `${c.role}|${c.name}`, 'panel', 'small')),
   ];
 }

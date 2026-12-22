@@ -78,9 +78,11 @@ fn doorD(style: u32, q: vec2f, along: f32, open: f32) -> f32 { // q: portal plan
   return max(slab, (open * 3.6 - 0.05 + blade * 0.45 * (1.0 - open) * step(0.02, open) - r) * 0.8);
 }
 
+//#include "mine_rooms_core"
 fn map(si: u32, p: vec3f) -> Surf {
   let S = &segs[si];
   let fl = (*S).flags;
+  if ((fl & F_RING) != 0u) { return ringMap(si, p); } // scene 4: the pillar hall
   let d0 = p.z; let d1 = dot((*S).xp - p, (*S).xf);
   let t = clamp(d0 / max(d0 + d1, 0.05), 0.0, 1.0);
   let E0 = vec3f((*S).e01.xy, 0.0); let E1 = vec3f((*S).e01.zw, 0.0);
@@ -174,6 +176,11 @@ fn map(si: u32, p: vec3f) -> Surf {
   if ((*S).doorIn != 0u && d0 < 3.0 && (*S).prev >= 0) {
     let k = doorD((*S).doorIn, p.xy, d0, dyn[u32((*S).prev)].x);
     if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 0u; }
+  }
+  if ((fl & F_NEON) != 0u) { // scene 4: lamps along one edge of the twist, then the windows
+    let k = neonD(p, t, quadPoint(E0, E1, E2, E3, 0.965, 0.96), quadPoint(X0, X1, X2, X3, 0.965, 0.96), len);
+    if (k < r.d) { r.d = k; r.kind = K_NEON; }
+    if ((fl & F_GALLERY) != 0u) { r = galleryMap(si, p, t, d0, d1, r); }
   }
   return r;
 }

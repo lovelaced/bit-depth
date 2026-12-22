@@ -1,7 +1,8 @@
 // The ship's path through the mine: a smooth curve through the portals, with a pilot on top of it.
-import { add, clamp, mix, mixB, mul, mulB, noise1, smooth, sub, xform, xformInv, ypr, lookAt } from '../engine/math.ts';
+import { add, clamp, mix, mixB, mul, mulB, noise1, smooth, smoother, sub, xform, xformInv, ypr, lookAt } from '../engine/math.ts';
+import { cornerAt } from './hall.ts';
 import type { Basis, V3 } from '../engine/math.ts';
-import { locate, poseInSeg } from './mine.ts';
+import { FLAG, locate, poseInSeg } from './mine.ts';
 import type { Pose } from './mine.ts';
 import type { MineWorld } from './route.ts';
 import { MOUTH, ORIGIN } from './route.ts';
@@ -17,6 +18,7 @@ export function curveAt(w: MineWorld, route: readonly number[], s: number): Pose
     return { seg: seg.id, pos: [seg.exitPos[0] + f[0] * o, seg.exitPos[1] + f[1] * o, seg.exitPos[2] + f[2] * o], basis: seg.exitBasis, i };
   }
   const t = along;
+  if (seg.flags & FLAG.RING) return { seg: seg.id, ...cornerAt(t), i };
   const P3 = seg.exitPos;
   const f3 = seg.exitBasis.f;
   // Hermite with portal normals as tangents.
@@ -52,7 +54,25 @@ export interface Flight {
   reverse: boolean;
 }
 
-/** Where the ship is at a bar. Bars 0-80 fly in, bars 152-176 fly out along the same segments. */
+// ---- Scene 4, bars 71-91 -------------------------------------------------------------------------
+/** How far the nose points into the pillar while circling it, in radians, on top of the usual look-ahead. */
+const circleSlip = (bar: number): number => 0.62 * smoother(79.75, 81.1, bar) * (1 - smoother(86.7, 88, bar));
+/** 1 while circling. A long steady turn needs far less bank than a corner. */
+const circling = (bar: number): number => smooth(79.2, 80.6, bar);
+/** The twist rolls by whole segments. Averaging the up vector over 14 m eases it in and out. */
+function easedUp(w: MineWorld, route: readonly number[], s: number, c: Pose & { i: number }): V3 {
+  let u: V3 = [0, 0, 0];
+  for (let k = -3; k <= 3; k++) {
+    const a = curveAt(w, route, s + k * 2.4);
+    u = add(u, mul(poseInSeg(w.mine, route, a, a.i, c.i).basis.u, 4 - Math.abs(k)));
+  }
+  return mul(u, 1 / Math.hypot(...u));
+}
+
+/**
+ * Where the ship is at a bar. Bars 0-88 fly in, bars 152-176 fly out along the same segments.
+ * After bar 88 the ship keeps coasting around the last corner and has almost stopped by bar 90.6.
+ */
 export function flightAt(w: MineWorld, bar: number, calm = false): Flight {
   const out = bar >= 120;
   const route = out ? w.escape : w.inbound;
@@ -79,13 +99,14 @@ export function flightAt(w: MineWorld, bar: number, calm = false): Flight {
   const bob = !out ? hover * Math.sin(T * 1.7) * 0.14 : 0;
   const pos = add(c.pos, xform(c.basis, [drift[0] * (1 - hover), drift[1] * (1 - hover) + bob, 0]));
 
-  const up = c.basis.u;
+  const up = !out && bar > 71.2 ? easedUp(w, route, s, c) : c.basis.u;
   const target = add(ahead.pos, xform(ahead.basis, [drift[0] * 0.3, drift[1] * 0.3, 0]));
   let basis: Basis = lookAt(pos, target, up);
   const dir = out ? -1 : 1;
   const [bankBend] = bend(w, route, s + sign * 4, Math.max(8, speed * 0.42));
-  const bank = clamp(bankBend * dir * speed * 0.28, -0.75, 0.75) * (calm ? 0.5 : 1);
+  const bank = clamp(bankBend * dir * speed * 0.28, -0.75, 0.75) * (calm ? 0.5 : 1) * (out ? 1 : 1 - 0.62 * circling(bar));
   const wobble = (noise1(T * 0.9, 3) * 0.02 + noise1(T * 2.3, 4) * 0.008) * (calm ? 0.4 : 1);
+  if (!out && bar > 79.7) basis = mulB(basis, ypr(circleSlip(bar), 0));
   basis = mulB(basis, ypr(noise1(T * 0.7, 5) * 0.012, noise1(T * 0.8, 6) * 0.01, bank + wobble));
   return { ship: { seg: c.seg, pos, basis }, i: c.i, route, s, speed, reverse: out };
 }
