@@ -27,7 +27,7 @@ const jolts: Jolt[] = [
 /** Gates: 256 hangs a bar into the shaft, the others sit exactly where their stage begins. */
 const gates = ESCAPE_STAGES.map((s, i) => ({ text: String(s.colors), bar: i === 0 ? 153 : s.bar }));
 
-export function createEscape(ctx: Ctx): Scene {
+export async function createEscape(ctx: Ctx): Promise<Scene> {
   const { world, mine, props, cockpit } = ctx;
   const route = world.escape;
   const blocks: MeshInstance[] = [];

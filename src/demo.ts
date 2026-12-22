@@ -9,6 +9,8 @@ import type { FrameState } from './engine/types.ts';
 import { CockpitLayer } from './meshes/cockpit.ts';
 import { createDescent } from './scenes/descent.ts';
 import { createEscape } from './scenes/escape.ts';
+import { createGeometry } from './scenes/geometry.ts';
+import { createWorlds } from './scenes/worlds.ts';
 import { ExitScene } from './scenes/exit/exit.ts';
 import { buildBlock } from './scenes/numerals.ts';
 import type { Ctx, Scene } from './scenes/context.ts';
@@ -36,11 +38,12 @@ export class Demo {
   readonly exit: ExitScene | null;
   readonly opts: DemoOptions;
   readonly ctx: Ctx;
-  private scenes: { descent: Scene; escape: Scene };
+  /** Scenes in order, each from its start bar up to the next one's. */
+  private scenes: { from: number; scene: Scene }[];
   private scratch?: FrameState;
   last?: FrameState;
 
-  private constructor(gpu: Gpu, w: number, h: number, r: IndexedRenderer, exit: ExitScene | null, ctx: Ctx, opts: DemoOptions) {
+  private constructor(gpu: Gpu, w: number, h: number, r: IndexedRenderer, exit: ExitScene | null, ctx: Ctx, scenes: { from: number; scene: Scene }[], opts: DemoOptions) {
     this.gpu = gpu;
     this.outW = w;
     this.outH = h;
@@ -48,7 +51,7 @@ export class Demo {
     this.exit = exit;
     this.ctx = ctx;
     this.opts = opts;
-    this.scenes = { descent: createDescent(ctx), escape: createEscape(ctx) };
+    this.scenes = scenes;
   }
 
   static async create(
@@ -57,7 +60,7 @@ export class Demo {
     const d = gpu.device;
     let n = 0;
     const step = <T>(p: Promise<T>): Promise<T> => p.then((v) => {
-      onStep(++n, 7);
+      onStep(++n, 8);
       return v;
     });
     const materials = await step(createMaterials(gpu));
@@ -83,13 +86,21 @@ export class Demo {
     const blank = d.createTexture({ label: 'no exit', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
     const renderer = await step(IndexedRenderer.create(gpu, shared, internalSize(outW, outH), exit?.view ?? blank.createView(), formats));
     const ctx: Ctx = { gpu, shared, world, mine, props, cockpit, calm: opts.calm };
-    const demo = new Demo(gpu, outW, outH, renderer, exit, ctx, opts);
-    onStep(7, 7);
+    const scenes = await step(Promise.all([
+      createDescent(ctx).then((scene) => ({ from: 0, scene })),
+      createWorlds(ctx).then((scene) => ({ from: 64, scene })),
+      createGeometry(ctx).then((scene) => ({ from: 72, scene })),
+      createEscape(ctx).then((scene) => ({ from: 151.9, scene })),
+    ]));
+    const demo = new Demo(gpu, outW, outH, renderer, exit, ctx, scenes, opts);
+    onStep(8, 8);
     return demo;
   }
 
   private sceneFor(bar: number): Scene {
-    return bar >= 151.9 && bar < 176 ? this.scenes.escape : this.scenes.descent;
+    let k = this.scenes.length - 1;
+    while (k > 0 && bar < this.scenes[k].from) k--;
+    return this.scenes[k].scene;
   }
 
   state(t: number): FrameState {
