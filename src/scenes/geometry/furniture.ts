@@ -3,6 +3,8 @@ import { GFLAG } from '../../engine/meshlayer.ts';
 import type { MeshLayer } from '../../engine/meshlayer.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import type { FrameState } from '../../engine/types.ts';
+import { VERTEX_STRIDE } from '../../meshes/mesh.ts';
+import type { MeshData } from '../../meshes/mesh.ts';
 import { FURNITURE_NAMES, PROPS } from '../../meshes/props.ts';
 import { HALL, hallFrame, hallPoint } from '../../world/hall.ts';
 import { CIRCUIT, distanceAtBar } from '../../world/speed.ts';
@@ -17,7 +19,7 @@ interface Still { mesh: Name; turn: number; radius: number; scale: number; yaw: 
  * Adrift. It turns around the pillar the way we do, at a third of our speed, so we have time to see it.
  * `at` is the bar at which it hangs 85 degrees ahead of us, in the open view beside the pillar.
  */
-interface Loose { mesh: Name; at: number; radius: number; y: number; scale: number; yaw: number; tilt: number; spin: number }
+interface Loose { mesh: Name; at: number; radius: number; y: number; scale: number; yaw: number; tilt: number; spin: number; pitch?: number }
 
 /** How far each piece reaches below its own origin, so it can stand on the overhead floor. */
 const FOOT: Record<Name, number> = { table: 0.45, chair: 0.5, floor_lamp: 0.9, bookshelf: 1.05, bathtub: 0.52, piano: 0.8 };
@@ -34,9 +36,9 @@ const STILL: Still[] = [
   { mesh: 'floor_lamp', turn: 2.88, radius: 15.5, scale: 1.7, yaw: 0 },
 ];
 const LOOSE: Loose[] = [
-  { mesh: 'bathtub', at: 85.15, radius: 9.2, y: 0.2, scale: 1.7, yaw: 0.5, tilt: 0.35, spin: 0.35 },
+  { mesh: 'bathtub', at: 85.0, radius: 9.2, y: 0.2, scale: 1.7, yaw: 0.5, tilt: 0.35, spin: 0.35 },
   { mesh: 'chair', at: 85.35, radius: 14.5, y: 1.4, scale: 1.7, yaw: 1, tilt: 0.7, spin: 0.7 },
-  { mesh: 'piano', at: 85.95, radius: 15.8, y: 0.9, scale: 1.9, yaw: 0.9, tilt: 0.25, spin: 0.2 },
+  { mesh: 'piano', at: 86.0, radius: 14.9, y: 0.7, scale: 2.2, yaw: 0.8, tilt: 0.15, spin: 0.2, pitch: 0.7 },
   { mesh: 'chair', at: 86.0, radius: 9, y: -1.0, scale: 1.7, yaw: 4, tilt: 0.8, spin: -0.8 },
   { mesh: 'floor_lamp', at: 86.2, radius: 15.5, y: 0.9, scale: 1.6, yaw: 0, tilt: 0.9, spin: 0.5 },
   { mesh: 'table', at: 86.6, radius: 15.6, y: 0.5, scale: 1.6, yaw: 0.2, tilt: 0.5, spin: -0.35 },
@@ -44,8 +46,15 @@ const LOOSE: Loose[] = [
 ];
 const SWIRL = (32 * Math.PI) / 180; // radians per second
 
+/** In this room slate is the red of the wallpaper, so the piano's case takes the warm black of steel. */
+function lacquered(m: MeshData): MeshData {
+  const b = new Uint8Array(m.vertices.slice(0));
+  for (let o = 24; o < b.length; o += VERTEX_STRIDE) if (b[o] === RAMP.SLATE) b[o] = RAMP.STEEL;
+  return { vertices: b.buffer, count: m.count };
+}
+
 export function addFurniture(l: MeshLayer): void {
-  for (const n of FURNITURE_NAMES) l.add(n, PROPS[n].build(), [...STILL, ...LOOSE].filter((i) => i.mesh === n).length);
+  for (const n of FURNITURE_NAMES) l.add(n, n === 'piano' ? lacquered(PROPS[n].build()) : PROPS[n].build(), [...STILL, ...LOOSE].filter((i) => i.mesh === n).length);
 }
 
 /**
@@ -77,6 +86,6 @@ export function drawFurniture(l: MeshLayer, s: FrameState, k: number, turn: numb
     const best = (distanceAtBar(q.at) - distanceAtBar(80)) / CIRCUIT + 85 / 360;
     const a = q.spin * age;
     put(q.mesh, i + STILL.length, best + (SWIRL * age) / TAU, q.radius, q.y + 0.35 * noise1(t * 0.4, i + 30), q.scale,
-      ypr(q.yaw + a, q.tilt * Math.sin(a * 0.9 + i), q.tilt * Math.cos(a * 0.7 + i * 2)));
+      ypr(q.yaw + a, (q.pitch ?? 0) + q.tilt * Math.sin(a * 0.9 + i), q.tilt * Math.cos(a * 0.7 + i * 2)));
   });
 }
