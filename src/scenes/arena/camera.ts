@@ -24,6 +24,9 @@ const jolt = (b: number, at: number, size: number): V3 => {
   return [Math.sin(x * 83) * k, Math.sin(x * 97) * k, Math.sin(x * 71) * k * 0.4];
 };
 
+/** A nod after the great ball as it leaves at 119. */
+const dip = (b: number): number => smoother(118.9, 119.12, b) * (1 - smoother(119.3, 119.6, b));
+
 // ---- Around our ship in bullet time -----------------------------------------------------------------
 /** Four quad bolts hang around us at 112.5 and we roll between them. */
 const quadOrbit = (b: number): V3 => {
@@ -55,6 +58,22 @@ const swarmOrbit = (b: number): V3 => {
 const FROZEN = new FlowTrack([
   [133.9, 11.5, -12.5, -50], [134.15, 25, -15, -60], [134.7, 17, 3, -80], [135.25, -15, 13, -79], [135.85, -41, 9, -58], [136.45, -33, -17, -46], [137.05, -4, -35, -44], [137.6, 29, -20, -52], [138.05, 36, 4, -66],
 ], 1);
+
+/** Round the dying warship, 138.3 to 149. */
+const WRECK = new FlowTrack([
+  [138.2, -7, -12, -83], [138.6, -4, -18, -72], [139.0, 3, -29, -55], [139.4, 13, -37, -34], [139.8, 38, -39, -4], [140.15, 53, -24, 32], [140.5, 40, 3, 61], [140.9, 10, 22, 68], [141.35, -28, 32, 50],
+  [141.8, -55, 30, 18], [142.2, -62, 14, -14], [142.6, -50, -6, -42], [143.0, -31, -9, -63], [143.45, -14, 3, -78], [144.0, -3, 4, -86], [144.7, 0, 4, -85], [145.4, 7, 5, -79],
+  [145.95, 21, 5, -69], [146.5, 26, 8, -58], [147.05, 16, 15, -50], [147.6, 0, 16, -43], [148.05, -16, 9, -39], [148.45, -18, -3, -43], [149.0, -8, -3, -50],
+], 1);
+const WRECK_LOOK = new FlowTrack([
+  [138.2, -3, -2, 0], [138.6, -2, -4, -8], [139.0, -2, -7, -16], [139.4, -1, -8, -14], [139.8, 0, -5, -6], [140.15, 0, -1, 2], [140.5, 0, 0, 0], [140.9, -3, -2, -10], [141.35, -14, 0, -20],
+  [141.8, -28, 0, -24], [142.2, -28, -4, -26], [142.6, -14, -6, -26], [143.0, -5, -6, -16], [143.45, -1, -3, -8], [144.0, -1, 0, 0], [144.7, 0, 0, 0], [145.4, 0, 0, 0],
+  [145.95, 1, 0, -2], [146.5, 1, 0, -3], [147.05, 0, 0, -2], [147.6, 0, 0, 0], [148.1, 0, 0, 0], [148.5, 0, 0, 0], [149.0, 0, 0, 0],
+], 1);
+/** Lens in degrees, and bank. */
+const WRECK_LENS = new FlowTrack([
+  [138.2, 82, 0], [139.0, 88, 0.10], [139.4, 92, 0.16], [139.8, 90, 0.06], [140.5, 84, -0.12], [141.35, 86, -0.16], [142.0, 92, -0.10], [142.6, 88, 0.06], [143.45, 80, 0.04], [144.0, 74, 0], [145.2, 72, 0], [146.5, 74, -0.14], [147.6, 70, -0.10], [148.5, 70, 0], [149.0, 70, 0],
+]);
 
 /** The hull is out of the frame from here on, and the cockpit is drawn instead. */
 const SEAT_FROM = 151.18;
@@ -94,19 +113,23 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
       return cam(behind(c, 5.6, 1.9), mix3(add(m.pos, mul(m.basis.f, 16)), [-3, 8, -12], 0.35 * smooth(109.1, 109.3, b) + 0.65 * smooth(109.45, 109.75, b)), 88);
     },
   },
-  { // Over the lens and the deck. From up here the wheel of plasma rolls out toward our tiny ship.
+  { // Round behind our ship. The wheel of plasma opens around the core, fills the picture, and we fly through it.
     start: 109.8, blend: 0.22,
     at: (b, w) => {
-      const p = new FlowTrack([[109.55, 14, 13, -50], [109.8, 15, 21, -46], [110.1, 14, 32, -33], [110.4, 9, 41, -12], [110.75, 2, 44, 4], [111.1, -8, 40, 18]], 1).v3(b);
-      return cam(add(p, jolt(b, SHOT_DOWN, 0.6)), mix3(lensEye(w), shipPos(w), smooth(110.15, 110.6, b) * 0.62), 88, -0.05);
+      const s = shipPos(w);
+      const hub: V3 = [0, 0, -12];
+      const tail = add(s, add(mul(norm(sub(s, hub)), 15), [0, 3.8, 0]));
+      const p = mix3(new FlowTrack([[109.55, 14, 13, -50], [109.8, 12, 15, -58], [110.1, 0, 15, -66]], 1).v3(b), tail, smoother(109.75, 110.35, b));
+      const over = new FlowTrack([[110.75, -14, 19, -64], [110.95, -17, 23, -52], [111.2, -39, 38, -16], [111.45, -42, 40, 26], [111.7, -24, 32, 52]], 1).v3(b);
+      return cam(add(mix3(p, over, smoother(110.72, 111, b)), jolt(b, SHOT_DOWN, 0.6)), mix3(mix3(mix3(lensEye(w), hub, smooth(109.9, 110.4, b)), [-2, 4, 10], smooth(110.95, 111.3, b)), s, 0.3 * smooth(109.9, 110.3, b) * (1 - smooth(110.75, 110.95, b))), 88, -0.05);
     },
   },
   { // Whip onto the second missile, round the back, past the engines
-    start: 111.0, blend: 0.44,
+    start: 111.42, blend: 0.36,
     at: (b) => {
       const m = missile(2, Math.max(110.05, Math.min(b, 112.5))), c = missile(2, Math.max(110.02, Math.min(b, 112.5) - 0.1));
       const ahead = missile(2, Math.min(b + 0.18, 112.5)).pos;
-      const look = mix3(add(m.pos, mul(sub(ahead, m.pos), 0.8)), [4, 2, 16], 0.42 * smooth(111, 111.3, b));
+      const look = mix3(add(m.pos, mul(sub(ahead, m.pos), 0.8)), [4, 2, 14], mix(0.5, 0.42, smooth(111.5, 111.8, b)));
       return cam(behind(c, 6.2, 2.2), look, 90, clamp((ahead[0] - m.pos[0]) * -0.012, -0.4, 0.4));
     },
   },
@@ -140,7 +163,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     at: (b) => {
       const z = mix(-92, -58, smoother(116.5, 119.5, b));
       const half = 66 * (1 + 0.02 * Math.sin(b * 5));
-      return cam(add([mix(1, -1.5, smooth(116.5, 119.5, b)), mix(-2, 2, smooth(116.5, 119.5, b)), z], jolt(b, 119, 0.8)), [0, 0, 0], 2 * Math.atan(half / -z) * D);
+      return cam(add([mix(1, -1.5, smooth(116.5, 119.5, b)), mix(-2, 2, smooth(116.5, 119.5, b)), z], jolt(b, 119, 0.8)), [0, -9 * dip(b), 0], 2 * Math.atan(half / -z) * D);
     },
   },
   { // As the great ball goes by below us, we go the other way: into its lens
@@ -150,7 +173,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
       const k = clamp((b - 119.4) / 0.6);
       const a: V3 = [-1.5, 2, -58];
       const kk = k * k * k * 0.94 + k * 0.06;
-      return cam(mix3(a, add(e, [0, 0, -0.5]), kk), mix3([-1, 1, 0], add(e, [0, 0, 6]), smooth(0, 0.45, k)), mix(97, 62, smooth(0.25, 1, k)));
+      return cam(mix3(a, add(e, [0, 0, -0.5]), kk), mix3([-1, 1 - 9 * dip(b), 0], add(e, [0, 0, 6]), smooth(0, 0.45, k)), mix(97, 62, smooth(0.25, 1, k)));
     },
   },
   { // Out of the lens: hunting us
@@ -202,17 +225,14 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     start: 138.0, blend: 0.14,
     at: (b) => {
       const x = Math.max(0, b - 138);
-      const k = 1 - Math.exp(-x * 3.2);
-      const p = mix3(FROZEN.v3(138), [-11, -3, -91], k);
-      return cam(add(p, jolt(b, 138, 1.4)), mix3(MEET, [-3, 1, 0], k), mix(88, 76, smooth(138.2, 139.8, b)), Math.sin(x * 5) * 0.4 * Math.exp(-x * 2.2));
+      const k = 1 - Math.exp(-x * 4.5);
+      return cam(add(mix3(FROZEN.v3(138), [-7, -11, -84], k), jolt(b, 138, 1.4)), mix3(MEET, [-3, -2, 0], k), mix(88, 82, smooth(138.1, 138.6, b)), Math.sin(x * 5) * 0.4 * Math.exp(-x * 2.2));
     },
   },
-  { // One slow push while the renderer is taken away, and it keeps firing
-    start: 139.7, blend: 0.5,
-    at: (b) => {
-      const k = smoother(139, 148.4, b);
-      return cam([mix(-12, 5, k), mix(-1, 5.5, k), mix(-91, -80, k)], [mix(-3, 0, k), mix(3, 1, k), 0], mix(76, 66, k), 0.03 * Math.sin(b * 0.8));
-    },
+  { // Once round the wreck while the renderer is taken away: under the cannon, behind the engines, down one
+    // claw, the whole silhouette as it turns to wire, then a spiral in to the core
+    start: 138.3, blend: 0.36,
+    at: (b) => cam(add(WRECK.v3(b), jolt(b, 139.75, 0.7)), WRECK_LOOK.v3(b), WRECK_LENS.at(b), WRECK_LENS.at(b, 1)),
   },
   { // One missile, through everything that hangs in its way
     start: 148.6, blend: 0.6,
@@ -252,7 +272,9 @@ function foldCam(b: number): CamShot {
   if (m.space > c.space) ahead = throughPortal(PORTALS[c.space], m).pos;
   const up = 1.1 * Math.min(1, ...PORTALS.map((p) => Math.abs(bb - LAG - p.pass) * 6));
   const pos = add(c.pos, [0, up, 0]);
-  return cam(pos, add(ahead, mul(c.basis.f, 10)), 92);
+  // On the second leg we fall past its whole front, and keep it in the picture.
+  const front = 0.42 * smoother(129.85, 130.2, bb) * (1 - smoother(130.6, 131, bb));
+  return cam(pos, mix3(add(ahead, mul(c.basis.f, 10)), [4, 2, -16], front), 92);
 }
 
 function rawCamera(b: number): CamShot {

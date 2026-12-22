@@ -9,42 +9,68 @@ const BURN_AT = 1024u; const BURN_N = 48u;
   return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// ---- Eyes in the rock -------------------------------------------------------------------------------
-struct EyeHit { q: vec2f, h: f32, i: u32, open: f32, edge: f32 } // place on the eye, height in meters, which one, how far open, distance to the lid's edge
-fn eyeOpen(i: u32) -> f32 {
-  let far = acos(clamp(dot(eyeDirN(i), eyeDirN(0u)), -1.0, 1.0)); // they open outward from the splash
-  let up = smoothstep(0.0, 0.30, A.misc.x - 120.05 - far * 0.42); let shut = 1.0 - smoothstep(126.9, 127.25, A.misc.x + 0.1 * hash1u(i));
-  let bl = fract(A.misc.x * 0.37 + hash1u(i * 7u + 3u)); let blink = 1.0 - smoothstep(0.0, 0.02, bl) * (1.0 - smoothstep(0.03, 0.07, bl)) * select(1.0, 0.0, i == 0u && A.misc.x < 124.0); // each blinks in its own time
+// ---- Eyes in the wall --------------------------------------------------------------------------------
+// The room was built around them. Six armored shutters cover each one and slide apart along a seam.
+struct EyeHit { q: vec2f, h: f32, i: u32, edge: f32, slab: f32, part: u32 } // place on the eye, height in meters, which one, distance to the gap's edge, distance to the housing's edge, which shutter
+fn eyeOpen(i: u32, part: u32) -> f32 {
+  let e = EYES[i]; let far = acos(clamp(dot(normalize(e.xyz), normalize(EYES[0].xyz)), -1.0, 1.0)); // they open outward from the splash
+  let own = 0.10 * hash1u(i * 6u + part); // every shutter starts in its own time
+  let up = smoothstep(0.0, 0.16, A.misc.x - 120.05 - far * 0.42 - own); let shut = 1.0 - smoothstep(126.9, 127.12, A.misc.x + 0.1 * hash1u(i) - own * 0.6);
+  let bl = fract(A.misc.x * 0.37 + hash1u(i * 7u + 3u)) - own * 0.2; let blink = 1.0 - smoothstep(0.0, 0.02, bl) * (1.0 - smoothstep(0.03, 0.07, bl)) * select(1.0, 0.0, i == 0u && A.misc.x < 124.0);
   return up * shut * blink;
 }
-fn wallEye(w: vec3f) -> EyeHit {
-  var best = -2.0; var bi = 0u;
-  for (var i = 0u; i < EYE_COUNT; i++) { let d = dot(w, eyeDirN(i)); if (d > best) { best = d; bi = i; } }
-  let f = eyeDirN(bi); let r = normalize(cross(vec3f(0.0, 1.0, 0.0), f)); let u = cross(f, r); let size = select(0.24 + 0.08 * hash1u(bi * 3u), 0.36, bi == 0u);
-  let tilt = (hash1u(bi * 5u) - 0.5) * 0.9; let q = rot2(tilt) * (vec2f(dot(w, r), dot(w, u)) / max(dot(w, f), 0.2) / size);
-  let open = eyeOpen(bi); let arch = max(1.0 - q.x * q.x, 0.0);
-  let top = open * 0.62 * arch; let low = -open * 0.44 * arch;
-  let edge = select(max(q.y - top, low - q.y), length(vec2f(abs(q.x) - 1.0, q.y)), abs(q.x) > 1.0); // below zero: between the lids
-  let ball = 0.62 * sqrt(max(1.25 - dot(q, q), 0.0)) - 0.30;
-  let lid = 0.46 * exp(-pow(max(edge - 0.10, 0.0) / 0.26, 2.0)) - 0.10 * exp(-pow((edge - 0.42) / 0.05, 2.0)); // a heavy fold, and the crease behind it
-  let h = select(lid * smoothstep(1.7, 1.0, length(q)), ball, edge < 0.0) * smoothstep(0.0, 0.25, A.wall.z);
-  return EyeHit(q, h * size * 62.0, bi, open, edge);
+fn eyeNear(w: vec3f) -> u32 {
+  var best = 1e9; var bi = 0u;
+  for (var i = 0u; i < EYE_COUNT; i++) { let e = EYES[i]; let d = (1.0 - dot(w, e.xyz)) / (e.w * e.w); if (d < best) { best = d; bi = i; } }
+  return bi;
 }
-fn eyeTexel(e: EyeHit, tx: ptr<function, Texel>) -> bool {
-  if (e.edge > 0.0) { return false; }
-  let f = eyeDirN(e.i); let r = normalize(cross(vec3f(0.0, 1.0, 0.0), f)); let u = cross(f, r); let to = normalize(F.shipPos - f * 92.0);
-  let look = rot2((hash1u(e.i * 5u) - 0.5) * 0.9) * vec2f(dot(to, r), dot(to, u)) * 0.62; let d = e.q - look; let a = length(d * vec2f(1.0, 0.94)); let ang = atan2(d.y, d.x);
-  let g = floor(e.q * 44.0) / 44.0; let n = noise3(vec3f(g * 5.0, f32(e.i)));
-  var hue = array<u32, 6>(SODIUM, ACID, COLD, TRIM, VEIN_B, HAZARD); let iris = hue[e.i % 6u];
-  (*tx).ramp = FLESH; (*tx).albedo = 0.85; (*tx).emit = 0.16;
-  if (abs(n - 0.5) < 0.035 && a > 0.55) { (*tx).ramp = VEIN_A; (*tx).emit = 0.3; (*tx).albedo = 0.5; } // veins
-  if (a < 0.46) {
-    let fib = 0.5 + 0.5 * step(0.42, noise3(vec3f(cos(ang) * 8.0, sin(ang) * 8.0, a * 5.0 + f32(e.i)))); let ring = 1.0 - abs(a - 0.30) / 0.17;
-    (*tx).ramp = iris; (*tx).albedo = 0.5; (*tx).emit = select((0.25 + 0.9 * ring) * fib, 0.06, a > 0.42);
-    let slit = length(d / vec2f(0.10, 0.30)); if (slit < 1.0) { (*tx).albedo = 0.02; (*tx).emit = 0.0; } // a cat's pupil
+fn wallEye(w: vec3f) -> EyeHit {
+  let i = eyeNear(w); let f = normalize(EYES[i].xyz); let size = EYES[i].w; let turn = EYE_KIND[i].x;
+  let r = normalize(cross(vec3f(0.0, 1.0, 0.0), f)); let u = cross(f, r); let c = cos(turn); let s = sin(turn);
+  let at = vec2f(dot(w, r), dot(w, u)) / max(dot(w, f), 0.2) / size; let q = vec2f(c * at.x + s * at.y, c * at.y - s * at.x);
+  let slab = max(max(abs(q.x) - 1.26, abs(q.y) - 1.12), (abs(q.x + 0.1) + abs(q.y)) * 0.75 - 1.36);
+  if (slab > 0.0) { return EyeHit(q, 0.0, i, 9.0, slab, 0u); }
+  let x = q.x + select(-0.10, 0.14, q.y > 0.0); let col = clamp(floor(x / 0.8 + 1.5), 0.0, 2.0); let part = u32(col) + select(0u, 3u, q.y > 0.0);
+  let gap = eyeOpen(i, part) * (select(0.46, 0.80, col == 1.0) - 0.14 * hash1u(i * 11u + part)); // the middle pair travels farthest
+  let edge = max(abs(q.y) - gap, abs(q.x) + 0.4 * abs(q.y) - 1.04);
+  let ball = 0.60 * sqrt(max(1.25 - dot(q, q), 0.0)) - 0.42;
+  let joint = 0.4 - abs(x - (col - 1.0) * 0.8); // to the next shutter in the row
+  let plate = (0.17 + 0.05 * hash1u(i * 13u + part)) * smoothstep(0.0, -0.05, slab) - 0.07 * smoothstep(0.035, 0.015, abs(joint));
+  return EyeHit(q, mix(plate, ball, smoothstep(0.0, -0.03, edge)) * size * 62.0 * smoothstep(0.0, 0.25, A.wall.z), i, edge, slab, part);
+}
+fn eyeTexel(e: EyeHit, tx: ptr<function, Texel>) {
+  let size = EYES[e.i].w; let kind = EYE_KIND[e.i]; let q = select((floor(e.q * size * 330.0) + 0.5) / (size * 330.0), e.q, e.i == 0u); // small eyes are made of the wall's own texels
+  if (e.edge > 0.0) { // shutters: bare steel, a painted lip, and light in the seam
+    let n = hash1u(e.i * 17u + e.part); (*tx).ramp = select(STEEL, SLATE, n > 0.62); (*tx).albedo = 0.34 + 0.20 * n; (*tx).emit = 0.0;
+    let grain = hash21(floor(q * max(size * 150.0, 7.0))); (*tx).albedo *= 0.86 + 0.22 * grain;
+    if (abs(e.q.y) > 0.92 && fract(e.q.x * 2.5) < 0.10) { (*tx).albedo = 0.10; } // bolts
+    if (e.edge < 0.13) { let stripe = fract((q.x + q.y) * 3.2) < 0.5; (*tx).ramp = select(SLATE, HAZARD, stripe); (*tx).albedo = select(0.12, 0.62, stripe); }
+    if (e.edge < 0.022) { (*tx).ramp = EYE_HUE[u32(kind.y)]; (*tx).emit = 0.9; }
+    return;
   }
-  if (distance(e.q, look + vec2f(-0.17, 0.19)) < 0.06) { (*tx).ramp = WHITE; (*tx).emit = 1.8; }
-  (*tx).emit *= smoothstep(0.0, -0.06, e.edge) * smoothstep(0.1, 0.6, e.open); return true;
+  let f = normalize(EYES[e.i].xyz); let r = normalize(cross(vec3f(0.0, 1.0, 0.0), f)); let u = cross(f, r); let to = normalize(F.shipPos - f * 92.0);
+  let c = cos(kind.x); let s = sin(kind.x); let g2 = vec2f(dot(to, r), dot(to, u)) * 0.5; let look = vec2f(c * g2.x + s * g2.y, c * g2.y - s * g2.x);
+  let d = q - look; let a = length(d); let ang = atan2(d.y, d.x); let g = floor(q * 44.0) / 44.0; let n = noise3(vec3f(g * 5.0, f32(e.i)));
+  let iris = EYE_HUE[u32(kind.y)];
+  (*tx).ramp = FLESH; (*tx).albedo = 0.85; (*tx).emit = 0.16;
+  if (e.i == 0u && abs(n - 0.5) < 0.035 && a > 0.55) { (*tx).ramp = VEIN_A; (*tx).emit = 0.3; (*tx).albedo = 0.5; } // veins
+  let R = select(0.62, 0.46, e.i == 0u);
+  if (a < R) {
+    let fib = 0.5 + 0.5 * step(0.42, noise3(vec3f(cos(ang) * 8.0, sin(ang) * 8.0, a * 5.0 + f32(e.i)))); let ring = 1.0 - abs(a / R - 0.65) / 0.37;
+    (*tx).ramp = iris; (*tx).albedo = 0.5; (*tx).emit = select((0.25 + 0.9 * ring) * fib, 0.06, a > 0.91 * R);
+    // A slit, a hole, a bar, three points.
+    var pupil = length(d / vec2f(0.10, 0.30)); let p = u32(kind.z);
+    if (p == 1u) { pupil = a / 0.21; } else if (p == 2u) { pupil = max(abs(d.x) / 0.36, abs(d.y) / 0.11); }
+    else if (p == 3u) { pupil = min(min(length(d - vec2f(0.0, 0.2)), length(d - vec2f(0.19, -0.12))), length(d + vec2f(0.19, 0.12))) / 0.11; }
+    if (pupil < 1.0) { (*tx).albedo = 0.02; (*tx).emit = 0.0; }
+  }
+  if (distance(q, look + vec2f(-0.17, 0.19)) < 0.06) { (*tx).ramp = WHITE; (*tx).emit = 1.8; }
+  (*tx).emit *= smoothstep(0.0, -0.06, e.edge); (*tx).albedo *= mix(0.35, 1.0, smoothstep(0.0, -0.10, e.edge)); // the shutters shade it
+}
+// From 120 the liquid runs off the wall, outward from the splash, and leaves the panels bare.
+fn liquidAt(w: vec3f) -> f32 {
+  if (A.misc.x < 120.0) { return A.look.w; }
+  let far = acos(clamp(dot(w, normalize(EYES[0].xyz)), -1.0, 1.0)); return A.look.w * smoothstep(0.0, 0.22, far + 0.10 * sin(w.x * 23.0 + 5.0 * w.y) - (A.misc.x - 119.98) * 2.4);
 }
 
 // ---- Marks of the fight -------------------------------------------------------------------------------
@@ -90,15 +116,14 @@ fn wallDist(p0: vec3f) -> f32 {
   let w = p / r; let c = cubeUV(w); let pl = cellPlane(c.id);
   var h = pl.r / dot(w, pl.n);
   let e = min(min(c.st.x, c.st.y), min(1.0 - c.st.x, 1.0 - c.st.y)) * 18.0; // meters to the panel edge
-  let liq = A.look.w;
+  let liq = liquidAt(w);
   if (liq < 0.99) {
     h += (1.0 - liq) * (1.6 * (1.0 - smoothstep(0.25, 0.75, e)) - 0.5 * hash1u(c.id * 17u + 1u) * step(1.0, e));
     let k = cellKind(c.id);
     if (k >= 4u && k != 7u) { let q = abs(c.st - 0.5); h -= (1.0 - liq) * 0.7 * step(max(q.x, q.y * 2.4), 0.40); }
   }
-  var calm = 0.0;
-  if (A.wall.z > 0.01) { let e = wallEye(w); h -= e.h; calm = smoothstep(0.0, 2.0, abs(e.h)); }
-  if (liq > 0.01) { h -= liq * (liquidWave(w) + 1.0) * (1.0 - 0.9 * calm); } // the liquid goes still around an eye
+  if (A.wall.z > 0.01) { h -= wallEye(w).h; }
+  if (liq > 0.01) { h -= liq * (liquidWave(w) + 1.0); }
   // The tunnel out.
   var room = (h - r) * 0.86;
   if (p.z > 0.0) {
@@ -228,7 +253,7 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     let inTunnel = q.z > 97.5 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 0.25 && r > 98.0;
     var tx: Texel; var gloss = 0.15;
     var ti = vec2u(clamp(c.st * 64.0, vec2f(0.0), vec2f(63.0)));
-    let liq = A.look.w;
+    let liq = liquidAt(w);
     if ((F.flags & (STRIP_TEX | GRAPHIC)) != 0u) { tx = Texel(0.45, array<u32, 4>(ROCK, SLATE, STEEL, RUST)[c.id % 4u], 0.0, 0u); }
     else { tx = wallTexel(c.id, ti); }
     // Texels that have left for the swarm leave a hole: dark ribs, and the glow of what was behind.
@@ -250,12 +275,11 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     burned(q, &tx);
     if (A.wall.z > 0.0) {
       let e = wallEye(w);
-      if (eyeTexel(e, &tx)) { gloss = 0.9; h.id = (210.0 + f32(e.i)) / 255.0; }
-      else if (abs(e.h) > 1.5) { tx.ramp = select(FLESH, RUST, noise3(vec3f(e.q * 9.0, f32(e.i))) > 0.62); tx.albedo = 0.5 - 0.3 * smoothstep(0.1, 0.0, e.edge); tx.emit = 0.0; gloss = 0.5; h.id = (225.0 + f32(e.i)) / 255.0; }
+      if (e.slab < 0.0) { eyeTexel(e, &tx); gloss = select(0.35, 0.9, e.edge < 0.0); h.id = select(200.0 + f32((e.part * 7u + e.i * 5u) % 40u), 241.0, e.edge < 0.0) / 255.0; }
     }
     var l = arenaLit(q, n, view, tx.albedo, gloss);
     l.lum *= A.boomK.z; l.tintLum *= A.boomK.z; // the room steps back so the warship stands out
-    shotLight(q, n, &l, tx.albedo);
+    shotLight(q, n, &l, tx.albedo * min(1.0, A.boomK.z * 2.0));
     // Light fixtures wash their own panel.
     let ck = cellKind(c.id);
     if (ck == 4u && liq < 0.5) {

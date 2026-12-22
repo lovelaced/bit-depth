@@ -83,7 +83,7 @@ const WAVE_SPEED = 88; // meters per bar: reaches the ship on bar 105
 /** The hits that turn the whole palette inside out: song bar, how long, and what is seen (1 inverted, 2 white). */
 const SLAMS: readonly (readonly [number, number, 1 | 2])[] = [
   [104, 0.03, 1], [105, 0.02, 1], [105.5 + SLAM, 0.02, 1], [106 + SLAM, 0.02, 1], [106.5 + SLAM, 0.02, 1], [107, 0.03, 1], [SHOT_DOWN, 0.012, 1],
-  [113, 0.045, 1], [115.5, 0.04, 1], [119, 0.02, 1], [119.75, 0.05, 2], [126.75, 0.045, 1], [127.5, 0.035, 1], [131, 0.02, 1], [133.25, 0.02, 1],
+  [113, 0.045, 1], [115.5, 0.04, 1], [119, 0.02, 1], [119.75, 0.05, 2], [126.75, 0.045, 1], [127.5, 0.02, 2], [131, 0.02, 1], [133.25, 0.02, 1],
   [134, 0.05, 2], [134.06, 0.03, 1], [138, 0.05, 1], [138.5, 0.02, 1], [139, 0.03, 1], [139.25, 0.02, 1], [150, 0.05, 2], [150.05, 0.04, 1],
 ];
 
@@ -271,7 +271,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     a.set([...MEET, 134], 64);
     a.set([...cannonMouth(charge ? w : 134), charge ? charge.charge : 134], 76);
     a.set([...balls[0].to, balls[0].end], 80);
-    a.set([hatch ? 1.0 : 1.25, hatch ? 0.85 : 1, hatch ? mix(1, 0.5, smooth(104.5, 106.5, b)) : 1, smooth(104.2, 105, b)], 68);
+    a.set([hatch ? 1.0 : 1.25, hatch ? 0.85 : 1, (hatch ? mix(1, 0.5, smooth(104.5, 106.5, b)) : 1) * (1 - 0.8 * smooth(118.5, 119, b) * (1 - smooth(119.7, 119.76, b))), smooth(104.2, 105, b)], 68); // the room goes dark behind the launch at 119
     a.set([smooth(150, 151.5, w), smooth(150.25, 152, w), b >= 104 && b < 151.8 ? 1 : 0, arenaDebug.flat ? 1 : 0], 72);
     const shot = brightestShot(w);
     if (shot && (b < 142 || b >= 150)) {
@@ -489,6 +489,9 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         // A small lamp follows the ship so it never drowns.
         L.push({ pos: add(s.pos, [2.5, 6, -5]), range: 16, lum: 2.6, ramp: RAMP.WHITE });
       }
+      // A key on the claw our fourth missile is about to take.
+      const key = smooth(126.8, 127.1, b) * (1 - smooth(127.9, 128.5, b));
+      if (key > 0) L.push({ pos: [62, 8, -58], range: 90, lum: 1500 * key, ramp: RAMP.WHITE });
       for (let i = 0; i < MISSILE_COUNT; i++) {
         const m = missile(i, w);
         if (m.alive) L.push({ pos: add(m.pos, mul(m.basis.f, -2)), range: 26, lum: 5, ramp: RAMP.SODIUM });

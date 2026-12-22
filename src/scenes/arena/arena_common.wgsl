@@ -181,15 +181,38 @@ fn foldSpace(p0: vec3f) -> vec3f {
   return p;
 }
 
-// Where eyes open in the rock. The first is where the plasma hits; the rest open outward from it.
-const EYE_COUNT = 12u;
-fn eyeDirN(i: u32) -> vec3f {
-  let f = array<vec3f, 12>(
-    vec3f(0.02, -0.30, -0.95), vec3f(0.68, -0.26, -0.68), vec3f(-0.68, -0.22, -0.70), vec3f(0.02, -0.88, -0.48),
-    vec3f(0.42, 0.46, -0.78), vec3f(-0.44, 0.48, -0.76), vec3f(0.97, -0.20, 0.14), vec3f(-0.95, -0.28, 0.10),
-    vec3f(0.55, 0.72, 0.42), vec3f(-0.52, 0.74, 0.42), vec3f(0.62, -0.62, 0.48), vec3f(-0.60, -0.66, 0.45));
-  return normalize(f[i]);
-}
+// Where eyes open in the wall: direction and size (one giant, where the plasma hits, and many small ones), then
+// turn, color and pupil. Placed by a search over every camera position from 120 to 127, so that no two on
+// screen share a size, a height and a turn: they never read as a pair.
+const EYE_COUNT = 24u;
+const EYES = array<vec4f, 24>(
+    vec4f(0.020, -0.301, -0.953, 0.38),
+    vec4f(-0.013, -0.966, 0.258, 0.18),
+    vec4f(0.795, -0.174, 0.581, 0.165),
+    vec4f(0.910, -0.392, -0.137, 0.15),
+    vec4f(-0.725, -0.685, -0.080, 0.135),
+    vec4f(0.744, -0.581, 0.331, 0.125),
+    vec4f(0.319, -0.939, -0.129, 0.115),
+    vec4f(0.799, 0.510, 0.320, 0.105),
+    vec4f(0.698, -0.355, -0.622, 0.1),
+    vec4f(0.478, -0.826, 0.297, 0.095),
+    vec4f(0.645, -0.620, -0.447, 0.09),
+    vec4f(0.505, 0.557, 0.659, 0.085),
+    vec4f(0.485, -0.661, 0.573, 0.08),
+    vec4f(-0.459, -0.889, 0.001, 0.075),
+    vec4f(-0.869, -0.139, 0.475, 0.075),
+    vec4f(-0.586, 0.000, -0.810, 0.07),
+    vec4f(0.591, -0.775, -0.226, 0.07),
+    vec4f(-0.305, 0.682, 0.665, 0.065),
+    vec4f(0.351, -0.446, 0.823, 0.065),
+    vec4f(0.970, 0.125, -0.208, 0.06),
+    vec4f(-0.164, 0.925, -0.344, 0.06),
+    vec4f(0.601, -0.006, -0.799, 0.055),
+    vec4f(-0.439, 0.196, -0.877, 0.055),
+    vec4f(-0.612, -0.287, -0.737, 0.05));
+const EYE_KIND = array<vec3f, 24>(
+    vec3f(1.13, 0.0, 0.0), vec3f(5.82, 5.0, 1.0), vec3f(3.96, 1.0, 3.0), vec3f(5.68, 4.0, 2.0), vec3f(3.97, 2.0, 3.0), vec3f(5.02, 3.0, 1.0), vec3f(3.17, 6.0, 3.0), vec3f(5.70, 2.0, 1.0), vec3f(0.08, 5.0, 1.0), vec3f(1.58, 2.0, 2.0), vec3f(0.47, 1.0, 3.0), vec3f(1.42, 6.0, 2.0), vec3f(5.70, 4.0, 0.0), vec3f(2.76, 3.0, 2.0), vec3f(2.07, 1.0, 1.0), vec3f(5.78, 4.0, 1.0), vec3f(1.09, 3.0, 1.0), vec3f(1.49, 5.0, 3.0), vec3f(2.13, 6.0, 1.0), vec3f(1.17, 6.0, 3.0), vec3f(0.66, 3.0, 2.0), vec3f(0.38, 2.0, 2.0), vec3f(4.46, 6.0, 3.0), vec3f(3.45, 5.0, 2.0));
+const EYE_HUE = array<u32, 7>(SODIUM, ACID, COLD, TRIM, VEIN_B, PHOSPHOR, VEIN_C);
 
 // ---- Portal: the hole `pa` in this wall looks out of `pb` across the room ----
 fn holeHit(ro: vec3f, rd: vec3f) -> f32 { // distance to the open hole along a ray, or -1

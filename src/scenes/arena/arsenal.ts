@@ -273,7 +273,7 @@ export function burstBall(b: Burst, k: number, w: number): V3 {
   const th = (k / b.n) * TAU;
   const put = (a: number, R: number, z: number): V3 => add(b.from, add(mul(b.axis, z), add(mul(b.r, Math.cos(a) * R), mul(b.u, Math.sin(a) * R))));
   switch (b.i) {
-    case 0: return put(th + x * 2.6, 4 + 46 * x, 40 * x); // a wheel that rolls over us
+    case 0: return put(th + x * 3.4, 3.5 + 45 * x, 118 * x); // a wheel that rolls over us, with our ship in its hub
     case 1: { // two spiral arms, released from the hub outward
       const a = k >> 1;
       const y = Math.max(0, x - a * 0.045);

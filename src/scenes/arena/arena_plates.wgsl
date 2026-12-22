@@ -101,6 +101,6 @@ fn lensTex(uv: vec2f, power: f32) -> vec4f { // brightness, glow, ramp, -
   if (v.q.w > 0.02) { let e = v.q.w * select(0.35, 1.3, mat == 10u); if (e > l.lum) { ramp = select(TRIM, SODIUM, e > 0.6); l.tintLum = 0.0; } l.lum += e; emit += e * 0.4; }
   l.lum += v.q.x; // hit flash
   var lum = l.lum + emit; var glow = emit;
-  if ((F.flags & STRIP_SURF) != 0u || A.extra.w > 0.5) { lum = 0.0; glow = 0.0; }
+  if ((F.flags & STRIP_SURF) != 0u || A.extra.w > 0.5) { lum = 0.0; glow = 0.0; if (v.q.w > 0.03 && A.extra.w < 0.5) { lum = v.q.w * v.q.w * 1.1; glow = lum * 0.5; ramp = select(select(VEIN_A, TRIM, v.q.w > 0.35), SODIUM, v.q.w > 0.7); l = Lit(0.0, 0.0, 255u); } } // even as wire, a plate that tears loose burns
   return GOut(vec4f(lum, glow, litWeight(l), dist), vec4u(ramp, l.tintRamp & 15u, flag, 0u), vec4f(octEncode(n), id, 0.0));
 }

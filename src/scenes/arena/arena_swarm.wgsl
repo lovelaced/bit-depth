@@ -54,7 +54,8 @@ fn ball(r: vec4f) -> vec3f { let z = r.x * 2.0 - 1.0; let a = r.y * TAU; return 
     let q9 = r.x * 9.0; let arm = floor(q9); let fa = abs(fract(q9) - 0.5) * 2.0; let th = (arm + fract(q9)) / 9.0 * TAU; let peak = 0.45 + 0.55 * pow(1.0 - fa, 1.5) + 0.15 * hash1u(u32(arm) + 9u); let u = pow(r.y, 0.7) * peak;
     let g = 1.0 - exp(-s * 3.2); let rad = (5.0 + 33.0 * u) * g; let hgt = max((26.0 * u) * g - 15.0 * s * s * (0.4 + u), 0.4 + 0.6 * r.z);
     p = A.splash.xyz + (sx * cos(th) + sy * sin(th)) * rad + ax * hgt; let l = length(p); if (l > 95.0) { p *= 95.0 / l; }
-    n = normalize(ax * 0.6 - (sx * cos(th) + sy * sin(th))); ramp = ringRamp(arm + 0.5 + (r.w - 0.5) * 0.5); alb = 0.75; emit = 0.25 + 1.1 * exp(-s * 3.0); size = 0.52 * (1.0 - smoothstep(0.9, 1.9, s)); own = true;
+    n = normalize(ax * 0.6 - (sx * cos(th) + sy * sin(th))); ramp = ringRamp(arm + 0.5 + (r.w - 0.5) * 0.5); alb = 0.75; emit = 0.25 + 1.1 * exp(-s * 3.0); size = 0.52 * (1.0 - smoothstep(0.45, 0.75, s)); own = true;
+    if (hash1u(u32(arm) * 97u + u32(u * 17.0) * 7u + u32(fa * 3.0)) < smoothstep(0.12, 0.6, s)) { none(slotI); return; } // it breaks into drops, and is gone before we look out
     if (size < 0.02) { none(slotI); return; }
   } else if (bt > 0.0 && bt < 8.2) {
     // Bar 134. Missile and plasma meet: a star of liquid color, a thin shock ring across their path, and

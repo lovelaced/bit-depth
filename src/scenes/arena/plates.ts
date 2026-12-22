@@ -7,7 +7,7 @@ import { BONE } from './hull.ts';
 import type { Plate, WarshipMesh } from './hull.ts';
 import { MEET, TARGETS, worldBar } from './stage.ts';
 import type { Pose } from './stage.ts';
-import { CHARGE, GILL, IRIS, newBones, warshipBones } from './stance.ts';
+import { CHARGE, GILL, IRIS, TWITCHES, newBones, warshipBones } from './stance.ts';
 import { slerpB } from './tracks.ts';
 
 export const PLATE_FLOATS = 16;
@@ -25,14 +25,17 @@ interface Break {
 }
 
 /** What each hit tears off: song bar, where the blow lands, speed, how much a module keeps together, and who goes. */
-interface Blow { bar: number; at: V3; lo: number; hi: number; along: V3; takes(p: Plate, h: number): boolean }
+interface Blow { bar: number; at: V3; lo: number; hi: number; along: V3; life?: number; takes(p: Plate, h: number): boolean }
 const BLOWS: readonly Blow[] = [
   { bar: 113, at: TARGETS.wing, lo: 16, hi: 40, along: [6, 8, -4], takes: (p, h) => p.mod === 'armR' && h < 0.55 && p.kind === 'armor' },
   { bar: 115.5, at: TARGETS.hood, lo: 16, hi: 44, along: [0, 12, 4], takes: (p, h) => (p.mod === 'hood' && p.kind === 'armor') || (p.mod === 'spine' && h < 0.6) || (p.mod === 'hull' && p.kind === 'armor' && p.pos[1] > 8 && p.pos[2] < 0) },
   { bar: 127.5, at: TARGETS.claw, lo: 3, hi: 12, along: [20, -6, -10], takes: (p) => p.mod === 'clawR' }, // sheared off whole
   { bar: 134, at: MEET, lo: 14, hi: 46, along: [0, 2, 10], takes: (p, h) => p.mod === 'tuskL' || p.mod === 'slat' || p.mod === 'keel' || (p.kind === 'petal' && h < 0.7) || (p.mod === 'prow' && p.kind === 'armor' && h < 0.5) },
-  { bar: 138, at: [-4, 8, -30], lo: 14, hi: 50, along: [0, 6, 8], takes: (p, h) => p.mod === 'fin' || (p.kind === 'armor' && ((p.mod === 'hull' && h < 0.45) || (p.mod === 'armL' && h < 0.4) || (p.mod === 'pod' && h < 0.4) || (p.mod === 'clawL' && h < 0.3))) },
-  { bar: 139.75, at: [0, 0, 0], lo: 8, hi: 26, along: [0, -4, 0], takes: (p, h) => p.kind === 'armor' && (p.mod === 'hull' || p.mod === 'prow' || p.mod === 'engine' || p.mod === 'spurR') && h < 0.72 },
+  { bar: 138, at: [-4, 8, -30], lo: 18, hi: 56, along: [0, 6, 8], life: 2.4, takes: (p, h) => p.mod === 'fin' || (p.kind === 'armor' && ((p.mod === 'hull' && h < 0.45) || (p.mod === 'armL' && h < 0.4) || (p.mod === 'pod' && h < 0.4) || (p.mod === 'clawL' && h < 0.3))) },
+  { bar: 139.75, at: [0, 0, 14], lo: 26, hi: 80, along: [0, -4, -10], life: 1.0, // gone before we are behind the engines
+    takes: (p, h) => p.kind === 'armor' && (p.mod === 'hull' || p.mod === 'prow' || p.mod === 'engine' || p.mod === 'spurR') && h < 0.5 },
+  // Dying. Nothing hits it any more; it lets go of itself, a few plates at every twitch.
+  ...TWITCHES.map((bar, i): Blow => ({ bar, at: [0, 2, 0], lo: 5, hi: 17, along: [0, -2, -4], life: 1.9, takes: (p, h) => p.kind !== 'frame' && p.kind !== 'pipe' && ['armL', 'armR', 'clawL', 'spurR', 'pod', 'engine', 'hood', 'spine', 'hull'].includes(p.mod) && Math.floor((h * 977) % 13) === i })),
 ];
 
 export class PlateRig {
@@ -72,7 +75,7 @@ export class PlateRig {
       if (p.kind === 'pipe') return mk(104 + 0.02 * (p.k % 16), [0, 0, 0], 14, 40, [0, 0, 0], 0.5, 3.4);
       if (p.kind === 'cradle' || p.kind === 'shell') return mk(104, [0, 0, 1], 20, 62, [0, 0, 0], 0.45, 2.6);
       for (const b of BLOWS) {
-        if (b.takes(p, h(20 + Math.floor(b.bar)))) return mk(worldBar(b.bar) + (b.bar === 134 ? 0.004 : 0.001) + 0.012 * h(9), b.at, b.lo, b.hi, b.along, 0.45, b.bar === 134 ? 7 : 4.5, b.bar === 127.5 ? 0.2 : 0.45);
+        if (b.takes(p, h(20 + Math.floor(b.bar)))) return mk(worldBar(b.bar) + (b.bar === 134 ? 0.004 : 0.001) + 0.012 * h(9), b.at, b.lo, b.hi, b.along, 0.45, b.life ?? (b.bar === 134 ? 7 : 4.5), b.bar === 127.5 ? 0.2 : 0.45);
       }
       // The end: plate by plate, outward from the core, the claws last.
       const far = Math.hypot(...at(150)[p.bone].pos) + Math.hypot(...p.pos) * 0.5;
@@ -124,6 +127,13 @@ export class PlateRig {
           const q = Math.hypot(...d) || 1e-3;
           const room = (4 + 1.3 * p.size) * smooth(0.02, 0.3, x);
           if (q < room * 3) pose.pos = add(eye, mul(d, Math.sqrt(q * q + room * room * (1 - q / (room * 3))) / q));
+          if (br.bar > 146) { // what falls off at the end never covers the core
+            const L = Math.hypot(...eye), f = mul(eye, -1 / L);
+            const e = sub(pose.pos, eye), t = e[0] * f[0] + e[1] * f[1] + e[2] * f[2];
+            const off = sub(e, mul(f, t)), o = Math.hypot(...off) || 1e-3;
+            const need = (9 * clamp(t / L) + 1.7 * p.size) * smooth(0, 0.5, x);
+            if (t > 0 && t < L && o < need) pose.pos = add(pose.pos, mul(off, (need - o) / o));
+          }
         }
         const r = Math.hypot(...pose.pos);
         if (r > 95) pose.pos = mul(pose.pos, 95 / r);

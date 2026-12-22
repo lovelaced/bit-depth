@@ -1,5 +1,6 @@
 // How the warship carries itself: every joint as a function of world time.
 import { markers } from '../../score/markers.ts';
+import { BAR } from '../../timeline.ts';
 import { TAU, add, clamp, invB, lookAt, mul, mulB, noise1, norm, smooth, sub, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import { BONE, BONES } from './hull.ts';
@@ -81,6 +82,18 @@ const LEAN = track([[106.4, 0], [106.85, 0.13], [107.02, -0.17], [107.8, 0], [10
 const ROLL = track([[106, 0], [107, 0.03], [111, 0.07], [112.9, -0.06], [113.02, -0.18], [113.8, -0.03], [115.5, 0], [115.58, 0.13], [116.4, 0], [120, 0], [124, -0.08], [127.45, -0.05], [127.56, 0.24], [128.3, 0.05], [130, -0.08], [132, 0.06], [133.9, 0],
   [134.15, -0.12], [138.2, -0.12], [138.5, 0.12], [140, 0.1], [146, 0.04], [148, 0], [150, 0], [151.5, 0.2]]);
 
+/** Song bars at which the dying ship jerks and drops plates. */
+export const TWITCHES: readonly number[] = [146.6, 147.0, 147.25, 147.65, 148.0, 148.2];
+/** One jerk and its ringing for each twitch, never quite the same twice. Slow enough to read as weight. */
+const twitch = (w: number, k: number): number => {
+  let a = 0;
+  TWITCHES.forEach((bar, i) => {
+    const x = (w - worldBar(bar)) * BAR;
+    if (x > 0 && x < 1.4) a += (0.6 + 0.4 * Math.sin(i * 2.7 + k * 1.9)) * (Math.sin(i * 1.3 + k * 2.3) > 0 ? 1 : -1) * Math.exp(-x * 4.2) * Math.sin(x * 15) * (1 - smooth(1, 1.4, x));
+  });
+  return a;
+};
+
 const LID_OPEN = -1.12;
 const lookBack = (dir: V3): Basis => lookAt([0, 0, 0], mul(dir, -1)); // meshes face -z
 
@@ -91,7 +104,7 @@ export function warshipBones(w: number, out: Pose[]): void {
   const still = 1 - smooth(147, 149, w);
   const on = (p: Pose, pos: V3, basis: Basis): Pose => ({ pos: add(p.pos, xform(p.basis, pos)), basis: mulB(p.basis, basis) });
   const push = kick(w);
-  const turn = ypr(face, LEAN.at(w) + noise1(w * 0.5, 22) * 0.03, ROLL.at(w) + noise1(w * 0.4, 23) * 0.03);
+  const turn = ypr(face, LEAN.at(w) + noise1(w * 0.5, 22) * 0.03 + 0.09 * twitch(w, 0), ROLL.at(w) + noise1(w * 0.4, 23) * 0.03 + 0.15 * twitch(w, 1));
   const root: Pose = {
     pos: add([0, (Math.sin(w * 1.7) * 0.5 + noise1(w * 0.7, 21) * 0.4) * still, 0], xform(turn, [0, 0, push * 2.2 * still])),
     basis: turn,
@@ -107,16 +120,16 @@ export function warshipBones(w: number, out: Pose[]): void {
   // The lens follows our ship, a little late.
   const eye = add(root.pos, xform(root.basis, LENS_AT));
   out[BONE.LENS] = { pos: eye, basis: lookBack(norm(sub(shipPos(w - 0.05), eye))) };
-  const lids = lidsOpen(w);
+  const lids = lidsOpen(w) - 0.55 * Math.abs(twitch(w, 2));
   out[BONE.LID_T] = on(root, LENS_AT, ypr(0, LID_OPEN * lids));
   out[BONE.LID_B] = on(root, LENS_AT, ypr(0, -LID_OPEN * lids));
   // Wings flex, claws reach.
   const sway = noise1(w * 0.8, 24) * 0.03;
-  const wl = on(root, SHOULDER_L, ypr(0, 0, -0.1 * reach + sway));
-  const wr = on(root, SHOULDER_R, ypr(0, 0, 0.1 * reach - sway));
+  const wl = on(root, SHOULDER_L, ypr(0, 0, -0.1 * reach + sway + 0.2 * twitch(w, 3)));
+  const wr = on(root, SHOULDER_R, ypr(0, 0, 0.1 * reach - sway + 0.2 * twitch(w, 4)));
   out[BONE.WING_L] = wl;
   out[BONE.WING_R] = wr;
-  out[BONE.CLAW_L] = on(wl, ELBOW_L, ypr(0.32 * reach, 0.16 * reach, 0.1 * reach));
+  out[BONE.CLAW_L] = on(wl, ELBOW_L, ypr(0.32 * reach + 0.4 * twitch(w, 5), 0.16 * reach + 0.25 * twitch(w, 6), 0.1 * reach));
   out[BONE.CLAW_R] = on(wr, ELBOW_R, ypr(-0.3 * reach, -0.14 * reach, 0));
   out[BONE.SPUR_R] = on(wr, ELBOW_R, ypr(-0.26 * reach, 0.2 * reach, -0.12 * reach));
   // Guns turn on their mounts and keep us in their sights.

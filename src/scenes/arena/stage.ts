@@ -210,7 +210,7 @@ const LEGS: readonly { t0: number; t1: number; path: FlowTrack }[] = (() => {
   const [p1, p2, p3] = PORTALS;
   return [
     leg(128.5, START, p1.pass, p1.a.pos, norm(sub(P1A, START)), p1.a.basis.f, [0, 0, 0]),
-    leg(p1.pass, p1.b.pos, p2.pass, p2.a.pos, p1.b.basis.f, p2.a.basis.f, [2, 2, -16]),
+    leg(p1.pass, p1.b.pos, p2.pass, p2.a.pos, p1.b.basis.f, p2.a.basis.f, [22, 9, -24]),
     leg(p2.pass, p2.b.pos, p3.pass, p3.a.pos, p2.b.basis.f, p3.a.basis.f, [0, 0, -18]),
     leg(p3.pass, p3.b.pos, 134, MEET, p3.b.basis.f, norm(sub(MEET, P3B)), [0, 0, 0]),
   ];
