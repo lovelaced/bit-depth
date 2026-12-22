@@ -1,13 +1,14 @@
 // Folds the map. The tunnel splits into lengths that wind up into one thick cable around the ship's long
 // axis, every length a strand. Then the cable unscrews onto the hull from tail to nose, one section per hit.
 import { clamp, mix, smooth, smoother } from '../../engine/math.ts';
+import { markers } from '../../score/markers.ts';
 import { AXLE_Y, NOSE, TAIL } from './chart.ts';
 import type { Chart } from './chart.ts';
 import { qApply, qFrom, qSlerp } from './quat.ts';
 
 /** Bars. The mine lets go at FREE, and each hit slams one more section into place. The lead plays on all of them. */
 export const FREE = 90.2;
-export const LOCK: readonly number[] = [90.75, 90.875, 91, 91.125, 91.25, 91.3125];
+export const LOCK: readonly number[] = markers('lock').map((m) => m.bar);
 /** How far toward the nose each hit gets: engines and fins, wings, their guns, canopy, gun barrels, nose. */
 const REACH: readonly number[] = [-1.75, -0.75, 0.2, 1.2, 2.3, NOSE + 0.1];
 /** Length of the piece that bends between cable and hull, in ship meters. */

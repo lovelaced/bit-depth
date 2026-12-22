@@ -11,6 +11,7 @@ export type MarkerKind =
   | 'blink' // irises blink
   | 'worlds' // two-worlds dissolve begins (value 1 = to the cavern, 0 = back to the mine)
   | 'room' // the pillar loop enters a new room (value = room number 0..3)
+  | 'lock' // the folding mine slams another part of our ship into place (value = 1..6, tail to nose)
   | 'eyes' // the map has finished folding into our own ship, and it powers up
   | 'dive' // we dive through its canopy
   | 'nest' // we fall through the map screen of the next ship inside (value = depth, 1 first)
@@ -94,6 +95,7 @@ export const MARKERS: readonly Marker[] = [
   m('room', 82.5, 1),
   m('room', 85, 2),
   m('room', 87.5, 3),
+  ...[90.75, 90.875, 91, 91.125, 91.25, 91.3125].map((b, i) => m('lock', b, i + 1)),
   m('eyes', 92, 1, 0.5),
   m('dive', 93, 1, 1),
   ...[94, 94.5, 94.75, 95, 95.125, 95.25].map((b, i) => m('nest', b, i + 1)), // each fall is faster than the last
