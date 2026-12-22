@@ -1,4 +1,4 @@
-import { addBus, master } from './master.ts';
+import { addBus, master, type Pulse } from './master.ts';
 import { BUSES, runBus, type BusName, type BusResult } from './jobs.ts';
 import { stereo, type Stereo } from './dsp.ts';
 import { TOTAL_SAMPLES } from '../timeline.ts';
@@ -12,6 +12,9 @@ export type WorkerOut =
 
 let mix: Stereo | undefined;
 let beeper: Stereo | undefined;
+let weapons: Stereo | undefined;
+/** The kick during bullet time, kept apart because it does not slow down. */
+const pulse: Pulse[] = [];
 // Rounding makes a sum depend on its order, so buses are always added in the same order,
 // whichever worker happens to finish first.
 const waiting = new Map<BusName, BusResult>();
@@ -28,12 +31,13 @@ export function handle(m: WorkerIn, post: (o: WorkerOut, transfer: ArrayBuffer[]
     for (let b = waiting.get(BUSES[turn]); b; b = waiting.get(BUSES[turn])) {
       waiting.delete(b.name);
       if (b.name === 'beeper') beeper = b;
-      else addBus(mix, b, b.name);
+      else if (b.name === 'weapons') weapons = b;
+      else addBus(mix, b, b.name, pulse);
       turn++;
       post({ kind: 'mixed' }, []);
     }
   } else {
-    const o = master(mix!, beeper!, (u) => post({ kind: 'step', u }, []));
+    const o = master(mix!, { beeper: beeper!, weapons: weapons!, pulse }, (u) => post({ kind: 'step', u }, []));
     post({ kind: 'done', L: o.L, R: o.R }, [o.L.buffer, o.R.buffer] as ArrayBuffer[]);
   }
 }

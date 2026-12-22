@@ -84,6 +84,19 @@ export function renderChords(): Stereo {
     send.L[i] += h1.hp * 0.45; send.R[i] += h2.hp * 0.45;
   }
 
+  // Grid: our own ship in wireframe. Pulse waves redrawn on every sixteenth, opening as it powers up.
+  const grid = bed('grid', 3, 0.07, 0.02, 0.12, 1);
+  const w1 = new Svf(400, 1.4), w2 = new Svf(420, 1.4);
+  for (let i = barS(92); i < barS(94.5); i++) {
+    const bar = i / (BAR * SR);
+    if ((i & 31) === 0) { const hz = curve([[92, 320], [92.9, 1500], [93.6, 4200], [94, 6000], [94.2, 900]], bar); w1.set(hz, 1.5); w2.set(hz * 1.05, 1.5); }
+    const step = bar * 16;
+    const scan = 0.42 + 0.58 * Math.exp(-(step - Math.floor(step)) * 2.6);
+    const l = w1.run(grid.L[i]) * scan * 0.34, r = w2.run(grid.R[i]) * scan * 0.34;
+    out.L[i] += l; out.R[i] += r;
+    send.L[i] += l * 0.35; send.R[i] += r * 0.35;
+  }
+
   // Stabs: minor sevenths with a snapping filter, the oldest trick in the warehouse.
   const stab = bed('stab', 3, 0.1, 0.0015, 0.018, 1);
   const s1 = new Svf(2000, 1.8), s2 = new Svf(2000, 1.8);

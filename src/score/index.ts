@@ -1,5 +1,6 @@
 // What the visuals see: every audible event, on named lanes, with sample-exact times.
 import { BREAKS, BREAK_STEPS, steps, swingOf, type Edit } from './parts.ts';
+import { heardAt } from '../audio/slow.ts';
 import { BAR, SAMPLE_RATE } from '../timeline.ts';
 import { makeLane } from './lane.ts';
 import { song } from './song.ts';
@@ -16,6 +17,13 @@ const KINDS = [
   'drill', 'servo', 'doorstop', 'suck', 'breath', 'powerdown', 'relay', 'tube', 'relight', 'riser', 'blink', 'dissolve', 'swap', 'twist',
   'bubble', 'eyes', 'dive', 'missile', 'crackhit', 'burst', 'stretch', 'storm', 'finalhit', 'drain', 'alarm', 'impact', 'blast', 'shock',
   'fold', 'approach', 'gate', 'pipe', 'sunrise', 'doorslam',
+  // The warship. One event per shot: each laser step, each missile of a salvo, each lock-on tick.
+  // `plasmahit` is the moment a plasma ball bursts. `slow` is where bullet time begins.
+  'arm', 'laser', 'beam', 'charge', 'plasma', 'plasmahit', 'plasmaburst', 'salvo', 'target', 'watch', 'slow',
+  // Falling through the map screen of the next ship inside.
+  'nest',
+  // The end of an `arm`: the weapon slams into place.
+  'armlock',
 ] as const;
 export const FX = {
   ...(Object.fromEntries(KINDS.map((k, i) => [k, i + 1])) as Record<(typeof KINDS)[number], number>),
@@ -51,17 +59,29 @@ function build(): Score {
   const L: Record<LaneName, ScoreEvent[]> = {
     kick: [], snare: [], hat: [], metal: [], acid: [], sub: [], lead: [], chord: [], fx: [], beep: [],
   };
-  const add = (lane: LaneName, t: number, vel: number, o: Partial<ScoreEvent> = {}): void => {
-    L[lane].push(...throughEdits({ t: snap(t), dur: 0, note: 0, value: 0.5, ...o, vel: Math.min(1, vel) }, song.edits));
+  const event = (t: number, vel: number, o: Partial<ScoreEvent>): ScoreEvent => ({ t: snap(t), dur: 0, note: 0, value: 0.5, ...o, vel: Math.min(1, vel) });
+  /** Bullet time delays what it stretches, and swallows what never gets its turn. */
+  const push = (lane: LaneName, e: ScoreEvent): void => {
+    const t = heardAt(e.t);
+    if (t !== null) L[lane].push(t === e.t ? e : { ...e, t: snap(t) });
   };
-  for (const k of song.kicks) add('kick', k.t, k.vel, { value: k.kind === 'boss' ? 1 : k.drive });
+  const add = (lane: LaneName, t: number, vel: number, o: Partial<ScoreEvent> = {}): void => {
+    for (const e of throughEdits(event(t, vel, o), song.edits)) push(lane, e);
+  };
+  // The kick keeps time through bullet time, so it skips that step.
+  for (const k of song.kicks) L.kick.push(...throughEdits(event(k.t, k.vel, { value: k.kind === 'boss' ? 1 : k.drive }), song.edits));
   for (const m of song.metals) add('metal', m.t, m.vel, { note: m.note });
   for (const a of song.acids) if (a.voice < 2) add('acid', a.t, a.vel, { dur: a.dur, note: a.note, value: a.open, accent: a.accent, slide: a.slide });
   for (const x of song.subs) add('sub', x.t, x.vel, { dur: x.dur, note: x.note });
   for (const x of song.leads) add('lead', x.t, x.vel, { dur: x.dur, note: x.note, value: x.value });
   let last = -1;
   for (const c of song.chords) if (c.t !== last) { last = c.t; add('chord', c.t, c.vel, { dur: c.dur, note: c.note, value: c.value }); }
-  for (const f of song.fx) add('fx', f.t, f.vel, { dur: f.dur, note: f.note ?? 0, value: fxId(f.kind, f.value) });
+  for (const f of song.fx) {
+    const o = { dur: f.dur, note: f.note ?? 0, value: fxId(f.kind, f.value), accent: f.accent };
+    // Weapons join the mix after the folded bars, so they are heard exactly where they are written.
+    const vel = f.heard ?? f.vel;
+    if (f.direct) push('fx', event(f.t, vel, o)); else add('fx', f.t, vel, o);
+  }
   for (const h of song.hits) add(h.kind === 'slab' || h.kind === 'clap' || h.kind === 'roll' ? 'snare' : 'hat', h.t, h.vel);
   // Drums inside the chopped breaks. Ghost notes come through quietly.
   for (const c of song.chops) {

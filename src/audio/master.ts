@@ -1,9 +1,11 @@
 // The mix stage: sums the buses, rearranges and damages the result on purpose, then masters it.
 import { BAR, BAR_SAMPLES, ESCAPE_STAGES, TOTAL_SAMPLES } from '../timeline.ts';
+import { markers } from '../score/markers.ts';
 import { song } from '../score/song.ts';
 import { Biquad, OnePole, Rng, SR, Svf, clamp, curve, db, sat, sin1, smooth, stereo, type Stereo } from './dsp.ts';
 import { BEEP_FROM, BEEP_LEN } from './bus/beeper.ts';
 import { peakAt } from './loudness.ts';
+import { SLOWS, speedAt, worldAt } from './slow.ts';
 import type { BusName } from './jobs.ts';
 
 const N = TOTAL_SAMPLES;
@@ -11,7 +13,7 @@ const B = (bar: number): number => Math.round(bar * BAR_SAMPLES);
 
 /** Fader positions in dB. */
 export const FADERS: Record<BusName, number> = {
-  kick: -3.5, breaks: -4.5, metal: -5, acid: -10.5, sub: -5, atmos: -4, lead: -5, chords: -6.5, fx: -6, beeper: 0,
+  kick: -3.5, breaks: -4.5, metal: -5, acid: -10.5, sub: -5, atmos: -4, lead: -5, chords: -6.5, fx: -6, weapons: -5.5, beeper: 0,
 };
 /** Per-bus moves in dB by bar, on top of the faders. */
 const MOVES: Partial<Record<BusName, readonly (readonly [number, number])[]>> = {
@@ -24,6 +26,7 @@ const MOVES: Partial<Record<BusName, readonly (readonly [number, number])[]>> = 
   lead: [[0, 1], [80, 1], [88, 3], [94, 3], [96, 2], [103, 2], [104, 2.5], [140, 2], [152, 0.5], [172, 1], [176, 4], [184, 4], [188, 2], [192, 1]],
   chords: [[0, 0], [58, 0], [60, 2], [90, 2], [134, 0], [140, 0], [152, 5], [172, 5], [176, 0]],
   fx: [[0, 0], [39, 2], [40, 5], [71, 5], [96, 2], [104, 1], [150, -1], [152, 5], [172, 5], [176, 0]],
+  weapons: [[104, 0], [115.9, 0], [116, 1.5], [123.9, 1.5], [124, 0]],
 };
 
 /** A slow hand on the master fader, in dB by bar. This is where the shape of the whole piece lives. */
@@ -32,13 +35,93 @@ const RIDE = [
   [92, 0], [95.9, -2], [96, -9], [102.99, -9], [103, 1], [104, -1.2], [116, -0.8], [128, -1.6], [138, -1], [140, -1], [144, -1], [150, 0], [152, -0.6], [172, -0.6], [176, 0.5], [183, -0.5], [188, -2.5], [190.5, -5.5], [192, -8],
 ] as const;
 
-export function addBus(mix: Stereo, bus: Stereo, name: BusName): void {
+export interface Pulse extends Stereo { from: number }
+
+export function addBus(mix: Stereo, bus: Stereo, name: BusName, pulse?: Pulse[]): void {
   const moves = MOVES[name];
   let g = db(FADERS[name]);
+  const hold = name === 'kick' && pulse ? SLOWS.map((w) => ({ from: Math.round(w.from * SR), to: Math.round(w.to * SR) })) : [];
+  const parts = hold.map((w) => ({ from: w.from, ...stereo(w.to - w.from) }));
   for (let i = 0; i < N; i++) {
     if (moves && (i & 63) === 0) g = db(FADERS[name] + curve(moves, i / BAR_SAMPLES));
-    mix.L[i] += bus.L[i] * g; mix.R[i] += bus.R[i] * g;
+    const k = hold.findIndex((w) => i >= w.from && i < w.to);
+    if (k < 0) { mix.L[i] += bus.L[i] * g; mix.R[i] += bus.R[i] * g; }
+    else { parts[k].L[i - hold[k].from] = bus.L[i] * g; parts[k].R[i - hold[k].from] = bus.R[i] * g; }
   }
+  pulse?.push(...parts);
+}
+
+/** While the plasma cannon charges, everything else is drawn into the middle and away from us. */
+const PULLS = markers('charge').map((c) => ({ from: B(c.bar), to: B(markers('plasma').find((p) => p.bar >= c.bar + c.dur)?.bar ?? c.bar + c.dur) }));
+function pullIn(m: Stereo): void {
+  for (const p of PULLS) {
+    const f = new Svf(20000, 0.7);
+    for (let n = p.from; n < p.to; n++) {
+      const u = (n - p.from) / (p.to - p.from);
+      const a = u ** 2.4 * Math.min(1, (p.to - n) / 72); // lets go within 1.5 ms of the shot
+      if ((n & 31) === 0) f.set(20000 * 0.06 ** a, 0.7);
+      const g = db(-5.5 * a);
+      const mid = (m.L[n] + m.R[n]) * 0.5 * g;
+      const side = f.run((m.L[n] - m.R[n]) * 0.5) * g * (1 - 0.92 * a);
+      m.L[n] = mid + side; m.R[n] = mid - side;
+    }
+  }
+}
+
+/**
+ * The short cousins of the long freeze at 134. The world runs down to a fifth of its speed, and the
+ * last shots fired hang around us as stretched grains. The kick is added back untouched, so the
+ * beat goes on. On the last sample of the window everything is simply back.
+ */
+function bulletTime(m: Stereo, w: Stereo, pulse: readonly Pulse[]): void {
+  SLOWS.forEach((slow, k) => {
+    const from = Math.round(slow.from * SR), len = Math.round(slow.to * SR) - from;
+    const read = Math.ceil(worldAt(1) * len) + 4;
+    const src = { L: m.L.slice(from, from + read), R: m.R.slice(from, from + read) };
+    // The grains come from the shots themselves: mostly weapons, a little of the room.
+    const back = Math.round(0.42 * SR);
+    const gl = new Float32Array(back + 2400), gr = new Float32Array(back + 2400);
+    const wg = db(FADERS.weapons);
+    for (let i = 0; i < gl.length; i++) {
+      gl[i] = w.L[from - back + i] * wg + m.L[from - back + i] * 0.22;
+      gr[i] = w.R[from - back + i] * wg + m.R[from - back + i] * 0.22;
+    }
+    const cloud = stereo(len);
+    const r = new Rng(500 + k);
+    const LEVEL = [[0, 0], [0.08, 0.7], [0.4, 0.85], [0.8, 0.7], [1, 0.25]] as const;
+    for (let t = 0; t < len; t += Math.round(SR * 0.013)) {
+      const u = t / len;
+      const size = Math.round(SR * r.range(0.1, 0.34));
+      const rate = Math.max(0.36, speedAt(u) ** 0.6) * (r.uni() < 0.25 ? 0.5 : 1) * (1 + r.bi() * 0.008);
+      const pos = r.uni() * (gl.length - size * rate - 2);
+      const pan = r.bi() * 0.6;
+      const g = curve(LEVEL, u) * 0.34;
+      if (pos < 0) continue;
+      for (let i = 0; i < size && t + i < len; i++) {
+        const p = pos + i * rate, j = Math.floor(p), f = p - j;
+        const win = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
+        cloud.L[t + i] += (gl[j] + (gl[j + 1] - gl[j]) * f) * win * g * (1 - pan);
+        cloud.R[t + i] += (gr[j] + (gr[j + 1] - gr[j]) * f) * win * g * (1 + pan);
+      }
+    }
+    const f1 = new Svf(20000, 0.75), f2 = new Svf(20000, 0.75);
+    const h1 = new OnePole(34), h2 = new OnePole(34);
+    const drum = pulse.find((p) => p.from === from);
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      if ((i & 31) === 0) { const hz = 950 + 18000 * ((speedAt(u) - 0.2) / 0.8) ** 1.6; f1.set(hz, 0.75); f2.set(hz, 0.75); }
+      const p = worldAt(u) * len, j = Math.min(read - 2, Math.floor(p)), f = p - j;
+      const a = 1 - 0.65 * smooth(0.8, 1, u);
+      const e = Math.min(1, (len - i) / 48);
+      const l = f1.run((src.L[j] + (src.L[j + 1] - src.L[j]) * f) * a + cloud.L[i]);
+      const x = f2.run((src.R[j] + (src.R[j + 1] - src.R[j]) * f) * a + cloud.R[i]);
+      // Ease the low cut in, so the splice at the start is seamless.
+      const c = Math.min(1, i / 1200);
+      m.L[from + i] = (l - h1.lp(l) * c) * e + (drum ? drum.L[i] : 0);
+      m.R[from + i] = (x - h2.lp(x) * c) * e + (drum ? drum.R[i] : 0);
+    }
+    for (let i = 0; i < 24; i++) { m.L[from + len + i] *= i / 24; m.R[from + len + i] *= i / 24; }
+  });
 }
 
 function applyEdits(m: Stereo): void {
@@ -56,7 +139,7 @@ function applyEdits(m: Stereo): void {
 }
 
 /** Bars 116-124: the mix goes soft. Pitch sways, and long echoes pile up on top of each other. */
-function smear(m: Stereo): void {
+function smear(m: Stereo, w: Stereo): void {
   const from = B(116), to = B(125.5);
   const size = 1 << 17, mask = size - 1;
   const bl = new Float32Array(size), br = new Float32Array(size);
@@ -78,8 +161,9 @@ function smear(m: Stereo): void {
       r = dr[k & 4095] + (dr[(k + 1) & 4095] - dr[k & 4095]) * f;
     }
     const el = hl.hp(zl.run(bl[(i - TAPL) & mask])), er = hr.hp(zr.run(br[(i - TAPR) & mask]));
-    bl[i & mask] = sat(l * a * 0.75 + er * 0.72);
-    br[i & mask] = sat(r * a * 0.75 + el * 0.72);
+    // The weapons stay sharp themselves and only leave their echoes in here.
+    bl[i & mask] = sat((l + w.L[n] * 0.3) * a * 0.75 + er * 0.72);
+    br[i & mask] = sat((r + w.R[n] * 0.3) * a * 0.75 + el * 0.72);
     const tail = n < B(124) ? 1 : 1 - smooth(124, 125.4, n / BAR_SAMPLES);
     m.L[n] = l * (1 - 0.25 * a) + el * 0.85 * tail;
     m.R[n] = r * (1 - 0.25 * a) + er * 0.85 * tail;
@@ -109,8 +193,8 @@ function freeze(m: Stereo): void {
       const f = p - k;
       const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / len);
       const x = src.L[k] + (src.L[k + 1] - src.L[k]) * f, y = src.R[k] + (src.R[k + 1] - src.R[k]) * f;
-      cloud.L[t + i] += x * w * g * (1 - pan * 0.8);
-      cloud.R[t + i] += y * w * g * (1 + pan * 0.8);
+      cloud.L[t + i] += x * w * g * (1 - pan * 0.45);
+      cloud.R[t + i] += y * w * g * (1 + pan * 0.45);
     }
   }
   const hl = new OnePole(90), hr = new OnePole(90);
@@ -119,8 +203,10 @@ function freeze(m: Stereo): void {
     const n = from + i;
     const dry = i < 4800 ? 1 - i / 4800 : 0; // the real blast hands over to its frozen copy in 100 ms
     const e = Math.min(1, i / 2400, (to - from - i) / cut);
-    m.L[n] = m.L[n] * dry + hl.hp(cloud.L[i]) * e;
-    m.R[n] = m.R[n] * dry + hr.hp(cloud.R[i]) * e;
+    // Kept narrower than its sources, so it survives on a single speaker.
+    const cl = hl.hp(cloud.L[i]), cr = hr.hp(cloud.R[i]);
+    m.L[n] = m.L[n] * dry + (cl * 0.8 + cr * 0.2) * 1.36 * e;
+    m.R[n] = m.R[n] * dry + (cr * 0.8 + cl * 0.2) * 1.36 * e;
   }
 }
 
@@ -208,10 +294,15 @@ function crush(m: Stereo): void {
   });
 }
 
-export function master(m: Stereo, beeper: Stereo, onStep?: (u: number) => void): Stereo {
+export interface Extras { beeper: Stereo; weapons: Stereo; pulse: readonly Pulse[] }
+
+export function master(m: Stereo, { beeper, weapons, pulse }: Extras, onStep?: (u: number) => void): Stereo {
   applyEdits(m);
   roomTone(m);
-  smear(m);
+  smear(m, weapons);
+  pullIn(m);
+  addBus(m, weapons, 'weapons');
+  bulletTime(m, weapons, pulse);
   freeze(m);
   onStep?.(0.2);
 

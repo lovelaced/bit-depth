@@ -17,7 +17,7 @@ const PLATES: Record<MetalKind, Plate> = {
   gong: { ratios: [1, 1.18, 1.62, 2.14, 2.71, 3.3, 4.4, 5.6], decay: 3.2, tilt: 0.84, hit: 0.2, hitHz: 900, push: 1.6, level: 0.5 },
 };
 
-function strike(kind: MetalKind, note: number, seed: number): Float32Array {
+export function strike(kind: MetalKind, note: number, seed: number): Float32Array {
   const p = PLATES[kind];
   const rng = new Rng(seed);
   const len = S(Math.min(6, p.decay * 5 + 0.05));

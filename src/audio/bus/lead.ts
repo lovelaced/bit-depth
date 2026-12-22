@@ -1,65 +1,65 @@
 import type { NoteEv } from '../../score/parts.ts';
 import { song } from '../../score/song.ts';
 import { BAR } from '../../timeline.ts';
-import { Ducker, OnePole, Rng, SR, Svf, blep, clamp, lerp, mtof, sat, sin1, type Stereo } from '../dsp.ts';
+import { Ducker, OnePole, Rng, SR, Svf, blep, lerp, mtof, sat, sin1, smooth, type Stereo } from '../dsp.ts';
 import { delay } from '../space.ts';
 import { FULL, S, barS, buffer, duckHits, foldTail, rooms } from './common.ts';
 
 const saw = (p: number, dt: number): number => 2 * p - 1 - blep(p, dt);
 const wrap = (p: number): number => (p >= 1 ? p - 1 : p);
 
-/** Formant targets in Hz for a throat much bigger than ours: closed, "oh", "ah", "eh". */
-const VOWELS = [[190, 420, 1500], [310, 640, 1900], [620, 1080, 2300], [430, 1650, 2500]];
-function vowel(v: number, k: number): number {
-  const x = clamp(v, 0, 0.999) * 3;
-  const i = Math.floor(x);
-  return lerp(VOWELS[i][k], VOWELS[i + 1][k], x - i);
-}
-
 type Sink = (n: number, l: number, r: number) => void;
 
-function roar(e: NoteEv, seed: number, put: Sink): void {
+/**
+ * The warship's horn, with its engines behind it. Three steel reeds a fifth and an octave apart,
+ * blown open by pressure, inside a hull that rings at fixed pitches. e.value is the throttle.
+ */
+function warhorn(e: NoteEv, seed: number, put: Sink): void {
   const n0 = S(e.t);
-  const rel = 0.14;
-  const len = S(e.dur + rel);
+  const len = S(e.dur + 0.4);
   const r = new Rng(seed);
-  const ph = [r.uni(), r.uni(), r.uni(), r.uni()];
-  const det = [0.994, 1, 1.007, 0.5];
-  const F = [0, 1, 2].map(() => [new Svf(500, 5), new Svf(500, 5)]);
-  const lowL = new Svf(240, 0.8);
-  const dcL = new OnePole(45), dcR = new OnePole(45);
-  let gr = 0;
+  // Over an A the fifth would be one of the two notes saved for the exit, so it takes the tritone.
+  const fifth = (note: number): number => (note % 12 === 9 ? 6 : 7);
+  const reeds = [0, 1, 2, 3, 4, 5].map(() => r.uni());
+  const hull = [[310, 3], [760, 4], [1490, 5]].map(([hz, q]) => [new Svf(hz, q), new Svf(hz * 1.04, q)]);
+  const lpL = new Svf(400, 0.8), lpR = new Svf(400, 0.8), lp2L = new Svf(400, 0.7), lp2R = new Svf(400, 0.7);
+  const nl = new Svf(140, 0.9), nr = new Svf(150, 0.9), jl = new Svf(1100, 1.2), jr = new Svf(1180, 1.2);
+  const dcL = new OnePole(42), dcR = new OnePole(42);
+  let whine = 0;
   for (let i = 0; i < len; i++) {
     const t = i / SR;
     const u = Math.min(1, t / e.dur);
-    const note = lerp(e.note, e.to, u ** 2.2) - 2.5 * Math.exp(-t / 0.05);
-    const f = mtof(note) * (1 + 0.012 * sin1(t * 5.3) + 0.004 * r.bi());
-    // The rasp: a fast flutter that slows down as the breath runs out.
-    gr += lerp(41, 24, u) / SR;
-    const flutter = 0.52 + 0.48 * sat(2.4 * sin1(gr));
-    let x = 0;
-    for (let k = 0; k < 4; k++) {
-      ph[k] = wrap(ph[k] + (f * det[k]) / SR);
-      x += saw(ph[k], (f * det[k]) / SR) * (k === 3 ? 0.9 : 0.5);
+    const off = Math.max(0, t - e.dur);
+    // Pressure takes a moment to build, and the pitch sags when it goes.
+    const air = (1 - Math.exp(-t / 0.045)) * (off > 0 ? Math.exp(-off / 0.09) : 1);
+    const note = lerp(e.note, e.to, smooth(0.45, 1, u)) - 0.9 * Math.exp(-t / 0.05) - 2.2 * Math.min(1, off / 0.2);
+    const up = lerp(fifth(e.note), fifth(e.to), smooth(0.45, 1, u));
+    let l = 0, x = 0;
+    const steps = [0, up, 12, 0.07, up - 0.06, 12.05];
+    for (let k = 0; k < 6; k++) {
+      const dt = mtof(note + steps[k]) / SR;
+      reeds[k] = wrap(reeds[k] + dt);
+      const q = wrap(reeds[k] + 0.62);
+      const y = (reeds[k] < 0.38 ? 1.24 : -0.76) + blep(reeds[k], dt) - blep(q, dt);
+      if (k < 3) l += y * [0.5, 0.36, 0.26][k]; else x += y * [0.5, 0.36, 0.26][k - 3];
     }
-    x = sat(x * 1.4 * flutter + r.bi() * 0.35 * (0.4 + 0.6 * u));
     if ((i & 31) === 0) {
-      const v = e.value + 0.32 * Math.sin(Math.PI * u) - 0.12;
-      for (let k = 0; k < 3; k++) {
-        F[k][0].set(vowel(v, k) * 0.965, 4.5 + k);
-        F[k][1].set(vowel(v, k) * 1.035, 4.5 + k);
-      }
+      const hz = 180 + (700 + 2300 * e.value) * air ** 2 * (0.75 + 0.25 * Math.sin(Math.PI * u));
+      lpL.set(hz, 0.8); lpR.set(hz * 1.03, 0.8); lp2L.set(hz * 1.5, 0.7); lp2R.set(hz * 1.5, 0.7);
     }
-    let l = 0, rr = 0;
-    for (let k = 0; k < 3; k++) {
-      F[k][0].run(x); F[k][1].run(x);
-      const g = [1.25, 1, 0.75][k];
-      l += F[k][0].bp * g; rr += F[k][1].bp * g;
-    }
-    lowL.run(x);
-    const env = Math.min(1, t / 0.03) * (t < e.dur ? 1 : Math.exp(-(t - e.dur) / 0.035)) * (0.75 + 0.25 * Math.sin(Math.PI * u));
-    const a = env * e.vel * 0.52;
-    put(n0 + i, dcL.hp(sat(l * 2.1 + lowL.lp * 0.55)) * a, dcR.hp(sat(rr * 2.1 + lowL.lp * 0.55)) * a);
+    l = lp2L.run(lpL.run(sat(l * 1.7)));
+    x = lp2R.run(lpR.run(sat(x * 1.7)));
+    let hl = 0, hr = 0;
+    for (const [a, b] of hull) { a.run(l); b.run(x); hl += a.bp; hr += b.bp; }
+    // Engines: a heavy rumble, jet wash, and a turbine that spools with the throttle.
+    const w1 = r.bi(), w2 = r.bi();
+    nl.run(w1); nr.run(w2); jl.run(w1); jr.run(w2);
+    whine += (520 + 420 * e.value * air) / SR;
+    const thrust = air * (0.35 + 0.4 * e.value);
+    const el = (nl.lp * 0.9 + jl.bp * 0.22) * thrust + 0.035 * sin1(whine) * thrust;
+    const er = (nr.lp * 0.9 + jr.bp * 0.22) * thrust + 0.035 * sin1(whine * 1.003) * thrust;
+    const a = e.vel * 0.46;
+    put(n0 + i, dcL.hp(sat((l * 0.9 + hl * 0.4) * 1.5) * air + el) * a, dcR.hp(sat((x * 0.9 + hr * 0.4) * 1.5) * air + er) * a);
   }
 }
 
@@ -167,21 +167,18 @@ function simple(e: NoteEv, seed: number, put: Sink, wet: (n: number, x: number, 
       }
       break;
     }
-    case 'voice': {
-      const len = S(e.dur + 0.1);
-      const F = [0, 1, 2].map((k) => new Svf(vowel(0.2 + e.value * 0.75, k) * 1.25, 9));
-      let p = 0;
+    case 'stare': {
+      // Hollow and still, like a wet finger on the rim of something very large.
+      const len = S(e.dur + 0.5);
+      let p = 0, p3 = 0;
       for (let i = 0; i < len; i++) {
         const t = i / SR;
-        const fi = f * (1 + 0.01 * sin1(t * 5.7)) * 2 ** ((-1.5 * Math.exp(-t / 0.03)) / 12);
-        p = wrap(p + fi / SR);
-        const x = saw(p, fi / SR) + r.bi() * 0.25;
-        let y = 0;
-        for (let k = 0; k < 3; k++) { F[k].run(x); y += F[k].bp * [1.2, 0.9, 0.6][k]; }
-        const env = Math.min(1, t / 0.02) * (t < e.dur ? 1 : Math.max(0, 1 - (t - e.dur) / 0.1));
-        y = sat(y * 1.3) * env * e.vel * 0.5;
-        put(n0 + i, y * (0.7 + 0.3 * e.value), y * (1 - 0.3 * e.value));
-        wet(n0 + i, y * 0.5, y * 0.5);
+        const fi = f * (1 + 0.0025 * sin1(t * 4.1));
+        p += fi / SR; p3 += (fi * 3.01) / SR;
+        const env = Math.min(1, t / 0.018) * (0.45 + 0.55 * Math.exp(-t / 0.12)) * (t < e.dur ? 1 : Math.exp(-(t - e.dur) / 0.1));
+        const x = (sin1(p + 2 + 0.12 * sin1(p3)) + 0.2 * sin1(p3) * Math.exp(-t / 0.08)) * env * Math.min(1, (len - i) / 400) * e.vel * 0.3;
+        put(n0 + i, x * (0.6 + 0.4 * e.value), x * (1 - 0.4 * e.value));
+        wet(n0 + i, x * 0.6, x * 0.6);
       }
       break;
     }
@@ -255,7 +252,7 @@ export function renderLead(): Stereo {
   });
   song.leads.forEach((e, i) => {
     if (e.kind === 'siren') return;
-    if (e.kind === 'roar') roar(e, 3000 + i, (n, l, r) => { dry(n, l, r); wet(n, l * 0.22, r * 0.22); });
+    if (e.kind === 'warhorn') warhorn(e, 3000 + i, (n, l, r) => { dry(n, l, r); wet(n, l * 0.25, r * 0.25); });
     else simple(e, 5000 + i, dry, wet);
   });
   delay(echo, out, { left: (BAR * 3) / 16, right: BAR / 8, fb: 0.38, tone: 4200, low: 500, wow: 8, gain: 0.5 }, barS(150), barS(174));

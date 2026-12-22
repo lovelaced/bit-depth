@@ -9,14 +9,15 @@ import { renderKick } from './bus/kick.ts';
 import { renderLead } from './bus/lead.ts';
 import { renderMetal } from './bus/metal.ts';
 import { renderSub } from './bus/sub.ts';
+import { renderWeapons } from './bus/weapons.ts';
 import type { Stereo } from './dsp.ts';
 
-export type BusName = 'kick' | 'breaks' | 'metal' | 'acid' | 'sub' | 'atmos' | 'lead' | 'chords' | 'fx' | 'beeper';
+export type BusName = 'kick' | 'breaks' | 'metal' | 'acid' | 'sub' | 'atmos' | 'lead' | 'chords' | 'fx' | 'weapons' | 'beeper';
 /** Slowest first, so a machine with few cores finishes sooner. */
-export const BUSES: readonly BusName[] = ['acid', 'lead', 'fx', 'breaks', 'chords', 'kick', 'metal', 'atmos', 'sub', 'beeper'];
+export const BUSES: readonly BusName[] = ['acid', 'weapons', 'lead', 'fx', 'breaks', 'chords', 'kick', 'metal', 'atmos', 'sub', 'beeper'];
 const RENDER: Record<BusName, () => Stereo> = {
   kick: renderKick, breaks: renderBreaks, metal: renderMetal, acid: renderAcid, sub: renderSub,
-  atmos: renderAtmos, lead: renderLead, chords: renderChords, fx: renderFx, beeper: renderBeeper,
+  atmos: renderAtmos, lead: renderLead, chords: renderChords, fx: renderFx, weapons: renderWeapons, beeper: renderBeeper,
 };
 export const ENV_RATE = 120;
 const HOP = 400;

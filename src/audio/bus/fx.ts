@@ -1,95 +1,44 @@
-import type { FxEv } from '../../score/parts.ts';
 import { song } from '../../score/song.ts';
-import { Rng, SR, Svf, clamp, lerp, mtof, sat, sin1, smooth, type Stereo } from '../dsp.ts';
-import { FULL, S, buffer, foldTail, rooms } from './common.ts';
+import { clamp, lerp, mtof, sin1, smooth, type Stereo } from '../dsp.ts';
+import { climb } from '../scale.ts';
+import { foldTail, rooms } from './common.ts';
+import { makeKit } from './kit.ts';
 
 export function renderFx(): Stereo {
-  const out = buffer();
-  const send = buffer();
-  let seed = 7000;
+  const { out, send, air, tone, boom, rubble, chime, impact, missile, hit } = makeKit(7000);
 
-  const put = (n: number, l: number, r: number, wet: number): void => {
-    if (n < 0 || n >= FULL) return;
-    out.L[n] += l; out.R[n] += r;
-    send.L[n] += l * wet; send.R[n] += r * wet;
-  };
-  type Fn = (t: number, u: number) => number;
-  /** Filtered noise with moving pitch, level and position. */
-  const air = (t0: number, dur: number, hz: Fn, q: number, amp: Fn, o: { pan?: Fn; wet?: number; push?: number; hp?: boolean } = {}): void => {
-    const n0 = S(t0), len = S(dur);
-    const r1 = new Rng(seed++), r2 = new Rng(seed++);
-    const a = new Svf(1000, q), b = new Svf(1000, q);
-    let g = 0, p = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / SR, u = i / len;
-      if ((i & 15) === 0) { const f = clamp(hz(t, u), 20, 20000); a.set(f, q); b.set(f * 1.03, q); g = amp(t, u); p = o.pan ? o.pan(t, u) : 0; }
-      a.run(r1.bi()); b.run(r2.bi());
-      let l = o.hp ? a.hp : a.bp, r = o.hp ? b.hp : b.bp;
-      if (o.push) { l = sat(l * o.push); r = sat(r * o.push); }
-      const e = g * Math.min(1, i / 48, (len - i) / 96);
-      put(n0 + i, l * e * (1 - p), r * e * (1 + p), o.wet ?? 0.2);
-    }
-  };
-  /** An oscillator with moving pitch. shape: 0 sine, 1 saw, 2 square. */
-  const tone = (t0: number, dur: number, hz: Fn, amp: Fn, o: { shape?: 0 | 1 | 2; pan?: Fn; wet?: number; push?: number; lp?: Fn; fm?: readonly [number, number] } = {}): void => {
-    const n0 = S(t0), len = S(dur);
-    let p = 0, m = 0, g = 0, pn = 0, f = 0;
-    const lp = new Svf(1000, 1.2);
-    for (let i = 0; i < len; i++) {
-      const t = i / SR, u = i / len;
-      if ((i & 7) === 0) { f = hz(t, u); g = amp(t, u); pn = o.pan ? o.pan(t, u) : 0; if (o.lp) lp.set(clamp(o.lp(t, u), 30, 18000), 1.2); }
-      p += f / SR;
-      let x: number;
-      if (o.fm) { m += (f * o.fm[0]) / SR; x = sin1(p + 8 + o.fm[1] * sin1(m)); }
-      else if (o.shape === 1) x = 2 * (p - Math.floor(p)) - 1;
-      else if (o.shape === 2) x = p - Math.floor(p) < 0.5 ? 1 : -1;
-      else x = sin1(p);
-      if (o.push) x = sat(x * o.push);
-      if (o.lp) x = lp.run(x);
-      const e = g * Math.min(1, i / 32, (len - i) / 128);
-      put(n0 + i, x * e * (1 - pn), x * e * (1 + pn), o.wet ?? 0.2);
-    }
-  };
-  const boom = (t0: number, f0: number, f1: number, decay: number, level: number, wet = 0.1, push = 1.6): void =>
-    tone(t0, decay * 6, (t) => f1 + (f0 - f1) * Math.exp(-t / 0.05), (t) => level * Math.exp(-t / decay), { push, wet });
-  /** Broken masonry and metal: a burst that crumbles into grains. */
-  const rubble = (t0: number, dur: number, level: number, wet = 0.2): void => {
-    const r = new Rng(seed++);
-    for (let k = 0; k < dur * 46; k++) {
-      const u = r.uni() ** 1.8;
-      const f = 300 * 2 ** (r.uni() * 4.2);
-      const d = 0.006 + 0.03 * r.uni();
-      const pan = r.bi() * 0.9;
-      air(t0 + 0.01 + u * dur, d * 5, () => f, 2.4, (t) => level * (1 - u) * Math.exp(-t / d), { pan: () => pan, wet });
-    }
-  };
   /**
-   * One struck note of the pickup family: a clean two-operator bell with a hard little front.
-   * Warp bends it flat as it rings, sours the overtones, and makes the front repeat like a stuck record.
+   * The drop through ship after ship: a tone that always falls and never gets lower. Every nest
+   * makes it fall faster, and the last stretch brakes onto the D that the reactor is humming.
    */
-  const chime = (t0: number, note: number, level: number, ring: number, ratio: number, bite: number, pan: number, warp: number, wet: number): void => {
-    const repeats = Math.floor(warp * 4.2);
-    const slice = 0.046875; // half a sixteenth
-    for (let k = 0; k <= repeats; k++) {
-      const last = k === repeats;
-      const f = mtof(note - k * warp * 0.9);
-      const len = last ? ring * 5 : slice * 0.86;
-      const bend = (t: number): number => 2 ** ((-warp * (last ? 7 * Math.min(1, t / 0.4) ** 1.4 : 1.2 * (t / slice)) + warp * 0.5 * sin1(t * 9)) / 12);
-      const side = (): number => clamp(pan * (k % 2 ? -1 : 1), -0.9, 0.9);
-      const g = level * (last ? 1 : 0.72);
-      tone(t0 + k * slice, len, (t) => f * bend(t), (t) => g * Math.exp(-t / ring), { fm: [ratio + warp * 0.41, bite * 0.16], pan: side, wet });
-      tone(t0 + k * slice, Math.min(len, 0.16), (t) => f * 2 * bend(t), (t) => g * 0.45 * Math.exp(-t / 0.03), { pan: side, wet });
-      tone(t0 + k * slice, Math.min(len, 0.05), (t) => f * 5.02 * bend(t), (t) => g * 0.3 * Math.exp(-t / 0.008), { pan: side, wet });
+  const endlessFall = (from: number): void => {
+    const nests = song.fx.filter((e) => e.kind === 'nest');
+    const end = nests[nests.length - 1].t + nests[nests.length - 1].dur;
+    const depth: number[] = [0];
+    nests.slice(0, -1).forEach((e, i) => depth.push(depth[i] + e.dur * 0.9 * 1.5 ** i));
+    const last = nests.length - 1;
+    const total = Math.ceil(depth[last] + 1.6);
+    const fell = (t: number): number => {
+      let i = last;
+      while (i > 0 && nests[i].t > t) i--;
+      if (i < last) return depth[i] + (t - nests[i].t) * 0.9 * 1.5 ** i;
+      return depth[last] + (total - depth[last]) * (1 - (1 - clamp((t - nests[last].t) / nests[last].dur, 0, 1)) ** 2.6);
+    };
+    const length = end - from + 0.5;
+    for (let k = 0; k < 6; k++) {
+      const oct = (t: number): number => (((k - fell(from + t)) % 6) + 6) % 6;
+      const settle = (t: number): number => smooth(nests[last].t - from, end - from, t);
+      tone(from, length, (t) => 36.7 * 2 ** oct(t), (t) => {
+        const o = oct(t), s = settle(t);
+        const wide = Math.sin((Math.PI * o) / 6) ** 2;
+        const home = Math.exp(-((o - 2) ** 2) * 6);
+        return 0.17 * (wide * (1 - s) + home * s * 0.4) * Math.min(1, t * 6) * (1 - smooth(end - from - 0.05, length, t));
+      }, { fm: [2, 0.08], wet: 0.25, pan: (t) => 0.6 * (1 - settle(t)) * sin1(t * 0.8 + k / 6) });
     }
-  };
-  const impact = (e: FxEv, size: number): void => {
-    const v = e.vel * size;
-    boom(e.t, 170, 34, 0.16 + 0.22 * size, 0.75 * v, 0.12, 2.4);
-    air(e.t, 0.5 + 0.4 * size, (t) => 5200 * Math.exp(-t / 0.12) + 260, 0.7, (t) => 1.1 * v * Math.exp(-t / (0.07 + 0.09 * size)), { push: 2.2, wet: 0.3 });
-    rubble(e.t, 0.5 + 0.5 * size, 0.7 * v);
   };
 
   for (const e of song.fx) {
+    if (e.direct) continue; // the weapons bus plays these
     const { t, dur: d, vel: v } = e;
     const pan = (): number => e.pan;
     switch (e.kind) {
@@ -197,21 +146,41 @@ export function renderFx(): Stereo {
         tone(t, 0.14, (x) => e.value * (1 + 7 * x), (x) => 0.3 * v * Math.min(1, x / 0.004) * Math.exp(-x / 0.035), { wet: 0.5, pan });
         break;
       case 'eyes':
-        boom(t, 90, 29, 0.6, 0.8 * v, 0.4, 2);
-        air(t, 1.6, (x) => 9000 * Math.exp(-x / 0.3) + 200, 0.8, (x) => 0.5 * v * Math.exp(-x / 0.35), { wet: 0.6 });
+        // Our own ship powers up: the starter catches, the engines spool, the running lights come on.
+        boom(t, 96, 44, 0.12, 0.6 * v, 0.3, 2);
+        rubble(t, 0.08, 0.4 * v, 0.5);
+        tone(t, d * 1.05, (_, u) => 73.4 * (0.3 + 0.7 * smooth(0, 0.8, u)), (_, u) => 0.34 * v * Math.min(1, u * 14) * (0.55 + 0.45 * u), { shape: 1, push: 3, lp: (_, u) => 180 + 1500 * u * u, wet: 0.2 });
+        tone(t + 0.1, d, (_, u) => 146.8 * 2 ** (3 * smooth(0, 0.9, u)), (_, u) => 0.09 * v * Math.sin(Math.PI * Math.min(1, u * 0.75)), { fm: [2, 0.12], wet: 0.4 });
+        air(t + 0.2, d - 0.2, (_, u) => 300 + 2100 * u * u, 0.9, (_, u) => 0.3 * v * u ** 1.6, { wet: 0.25 });
+        [2, 4, 6, 7, 8, 10, 11, 12, 13, 14, 15].forEach((p, k) => {
+          const side = (k % 2 ? 1 : -1) * Math.min(0.9, 0.25 + k * 0.07);
+          air(t + (p * d) / 16, 0.03, () => 3600, 3, (x) => 0.4 * v * Math.exp(-x / 0.005), { pan: () => side, wet: 0.4 });
+          chime(t + (p * d) / 16, climb(74, [0, 4, 7, 3, 4, 7, 8, 4, 7, 10, 11][k]), 0.15 * v, 0.07, 2, 1, side, 0, 0.45);
+        });
         break;
       case 'dive':
-        air(t, d, (_, u) => 5600 * 0.02 ** u, 1.3, (_, u) => 0.7 * v * Math.sin(Math.PI * u ** 1.4) * (1 - 0.3 * sin1(u * 40)), { wet: 0.5, pan: (_, u) => 0.8 * (1 - u) * sin1(u * u * 14) });
-        tone(t, d, (_, u) => 293.7 * 0.125 ** u, (_, u) => 0.3 * v * Math.sin(Math.PI * u), { shape: 1, push: 2, lp: (_, u) => 2400 * (1 - u) + 120, wet: 0.5 });
+        // Down through our own canopy.
+        air(t, d, (_, u) => 420 * 13 ** (u ** 1.5), 1.2, (_, u) => 0.62 * v * u ** 1.8, { wet: 0.3, pan: (_, u) => 0.7 * (1 - u) * sin1(u * u * 5) });
+        tone(t, d, (_, u) => 73.4 * 2 ** (2 * u ** 1.8), (_, u) => 0.3 * v * (0.3 + 0.7 * u), { shape: 1, push: 2.5, lp: (_, u) => 500 + 3800 * u * u, wet: 0.2 });
+        for (let k = 0; k < 16; k++) if (k > 7 || k % 2 === 0) chime(t + (k * d) / 16, climb(62, k), (0.07 + 0.006 * k) * v, 0.05, 2, 1.2, k % 2 ? 0.5 : -0.5, 0, 0.35);
         break;
-      case 'missile': {
-        // Launch, then the distance eats it.
-        const near = e.value;
-        boom(t, 190, 60, 0.06, 0.5 * v * (0.4 + near), 0.2);
-        air(t, d, (_, u) => lerp(3800, near ? 900 : 1300, u ** 0.5), 1.1, (_, u) => v * (near ? 0.75 : 0.42) * Math.min(1, u * 40) * (1 - u) ** (near ? 1.2 : 2.2), { push: 1.5, wet: 0.35, pan: (_, u) => e.pan * (1 - 2 * u) });
-        tone(t, d, (_, u) => lerp(660, 392, u), (_, u) => 0.07 * v * (1 - u) ** 1.4, { shape: 1, lp: () => 1900, wet: 0.5, pan: (_, u) => e.pan * (1 - 2 * u) });
+      case 'nest': {
+        // Through the glass of the next screen. Each one is lower, darker and in a bigger room.
+        const k = e.value - 1;
+        // The last fall has to be over when the reactor starts to hum, so it rings less.
+        const wet = d > 1 ? 0.3 : 0.3 + 0.1 * k;
+        const note = climb(86, -k * 2);
+        air(t, 0.2, (x) => (9000 - 1050 * k) * Math.exp(-x / 0.06) + 400, 1.1, (x) => 0.66 * v * Math.exp(-x / 0.032), { push: 1.6, wet });
+        boom(t, 170 - 14 * k, 58 - 5 * k, 0.09 + 0.035 * k, (0.42 + 0.06 * k) * v, wet * 0.6, 2);
+        hit(t, 'glass', note, 0.24 * v, -0.45, wet, 0.8);
+        hit(t + 0.006, 'glass', climb(note, -4), 0.2 * v, 0.45, wet, 0.8);
+        // The ship inside powers up too, smaller and quicker than the one around it.
+        const beat = Math.min(0.09375, d / 6);
+        [0, 4, 7, 11].forEach((up, j) => chime(t + beat * (j + 0.5), climb(note, up - 14), 0.11 * v * (1 - k * 0.07), 0.05, 2, 1.1, (j % 2 ? 0.7 : -0.7) * (1 - k * 0.12), 0, wet));
+        if (e.value === 1) endlessFall(e.t);
         break;
       }
+      case 'missile': missile(e); break;
       case 'crackhit':
         // One dry blow and a glass split. Bar 103.25 onward is digital silence.
         boom(t, 260, 36, 0.09, 1.0 * v, 0, 3);

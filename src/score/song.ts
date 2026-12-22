@@ -2,6 +2,7 @@
 // Until bar 176 no pitched part uses E natural or F sharp. Those two notes are what makes the
 // exit sound like the sun coming up, so nothing is allowed to spend them early.
 import { Rng, clamp, curve } from '../audio/dsp.ts';
+import { degree } from '../audio/scale.ts';
 import {
   acidPattern, chops, n, st, steps,
   type AcidEv, type ChopEv, type Edit, type FxEv, type HitEv, type HitKind, type KickEv, type KickKind,
@@ -16,9 +17,24 @@ export const MOTIF_EXIT = ['D4', 'E4', 'A4', 'F#4', 'D4'].map(n);
 export type BeepVoice = 'lead' | 'arp' | 'bass' | 'kick' | 'snare' | 'hat' | 'pixel';
 export interface BeepEv { t: number; dur: number; voice: BeepVoice; note: number; to: number; vel: number }
 
+/** What is left of the renderer changes how the guns sound. */
+export type Style = 'raw' | 'fold' | 'slam' | 'flat' | 'vector';
+export interface SongFx extends FxEv {
+  /** Played on the weapons bus, which the folded bars do not touch. */
+  direct?: boolean;
+  accent?: boolean;
+  style?: Style;
+  /** How close a shot comes, 0..1. */
+  near?: number;
+  /** Velocity on the lane, when it is not the same as `vel`: how loud the start of it is. */
+  heard?: number;
+}
+/** Turns the level of a shot's loudest 50 ms, in dB, into a lane velocity. The tests hold the weapons to this. */
+export const heardVel = (level: number): number => clamp((level + 24) / 22, 0.05, 1);
+
 export interface Song {
   kicks: KickEv[]; chops: ChopEv[]; hits: HitEv[]; metals: MetalEv[]; acids: AcidEv[]; subs: NoteEv[];
-  leads: NoteEv[]; chords: NoteEv[]; fx: FxEv[]; edits: Edit[]; beeps: BeepEv[];
+  leads: NoteEv[]; chords: NoteEv[]; fx: SongFx[]; edits: Edit[]; beeps: BeepEv[];
 }
 
 function build(): Song {
@@ -270,21 +286,29 @@ function build(): Song {
   s.edits.push({ dst: 85, src: 85, len: 1.25, rev: true }, { dst: 86.25, src: 86.25, len: 1.25, rev: true });
   fx(87.5, 'swap', 0.5, 0.9);
   hit(87.5, 0, 'crash', 0.7, 0, 0.6);
-  // The automap: phosphor blips, then a face.
+  // The automap: phosphor blips that turn out to be drawing our own ship.
   const net = ['D5', 'A5', 'Eb5', 'G5', 'D6', 'C6', 'Bb5', 'A5'].map(n);
-  for (let b = 88; b < 94; b++) {
+  for (let b = 88; b < 92; b++) {
     for (let p = 0; p < 16; p++) {
-      const on = b < 90 ? p % 3 === 0 : b < 92 ? p % 2 === 0 || p % 5 === 0 : p % 4 === 0;
-      if (on) lead(b, p, 1.2, net[(p * 5 + b * 3) % 8] - (b >= 92 ? 12 : 0), 'blip', 0.3 + 0.2 * rng.uni(), (p % 7) / 7);
+      const on = b < 90 ? p % 3 === 0 : p % 2 === 0 || p % 5 === 0;
+      if (on) lead(b, p, 1.2, net[(p * 5 + b * 3) % 8], 'blip', 0.3 + 0.2 * rng.uni(), (p % 7) / 7);
     }
-    for (const p of [0, 8]) if (b < 92) hit(b, p, 'tick', 0.4, 0, 0.7);
-    sub(b, 0, 15, b < 92 ? 'D1' : 'Eb1', b < 92 ? 0.55 : 0.9);
+    for (const p of [0, 8]) hit(b, p, 'tick', 0.4, 0, 0.7);
+    sub(b, 0, 15, 'D1', 0.55);
   }
   chord(90, 0, 32, 'D3 A3 Eb4', 'choir', 0.45, 0.2);
   fx(91.5, 'suck', 0.5, 0.9);
-  fx(92, 'eyes', 2, 1);
-  chord(92, 0, 32, 'D2 Eb3 A3 D4 Eb4 G4', 'choir', 1.15, 0.9);
-  fx(94, 'dive', 2, 1);
+  // It powers up, we go in through its canopy, and there is another one inside. And another.
+  for (const m of markers('eyes')) { fx(m.bar, 'eyes', 1, 1); chord(m.bar, 0, 32, 'D3 A3 D4 G4 A4', 'grid', 1, 0.6); sub(m.bar, 0, 15.5, 'D1', 0.8); }
+  for (const m of markers('dive')) { s.fx.push({ t: st(m.bar), dur: steps(m.dur * 16), kind: 'dive', vel: 1, value: m.value, pan: 0, heard: 0.25 }); sub(m.bar, 0, 15.5, 'D1', 0.9, 'F1'); }
+  const nests = markers('nest').sort((a, b) => a.bar - b.bar);
+  // The bass walks down one floor per ship, and the last step is the reactor's own note.
+  const FLOORS = ['D2', 'Bb1', 'A1', 'G1', 'Eb1', 'D1'];
+  nests.forEach((m, i) => {
+    const len = ((nests[i + 1]?.bar ?? 96) - m.bar) * 16;
+    s.fx.push({ t: st(m.bar), dur: steps(len), kind: 'nest', vel: 0.7 + 0.05 * i, value: m.value, pan: 0 });
+    sub(m.bar, 0, len > 8 ? 9 : len * 0.92, FLOORS[Math.min(i, 5)], len > 8 ? 0.7 : 0.85);
+  });
 
   // ---------------------------------------------------------------- Scene 5: Reactor, bars 96-103
   // One hum playing the motif at one note per bar, and one heartbeat.
@@ -294,13 +318,14 @@ function build(): Song {
   fx(102, 'missile', 1, 0.45, 0, 0);
   fx(103, 'crackhit', 0.25, 1);
 
-  // ------------------------------------------------------ Scene 6: The Palette Keeper, 104-151
-  const roar = (bar: number, step: number, len: number, note: string, vel = 1, to = note, vowel = 0.5): void => lead(bar, step, len, n(note), 'roar', vel, vowel, n(to));
-  // Hatching. The motif is now something with lungs.
+  // ------------------------------------------------------ Scene 6: The warship, 104-151
+  const horn = (bar: number, step: number, len: number, note: string, vel = 1, to = note, throttle = 0.5): void => lead(bar, step, len, n(note), 'warhorn', vel, throttle, n(to));
+  // It wakes. The motif is now a horn the size of a building, and it stops one note short.
   fx(104, 'burst', 1, 1);
-  roar(104, 0, 10, 'D2', 1, 'D2', 0.1); roar(104, 10, 6, 'Eb2', 0.9, 'Eb2', 0.4);
-  roar(105, 0, 8, 'A2', 1, 'A2', 0.8); roar(105, 8, 8, 'G2', 0.9, 'G2', 0.6); roar(106, 0, 12, 'Eb2', 1, 'D2', 0.2);
-  roar(107, 0, 14, 'D2', 1.15, 'D1', 0.9);
+  horn(104, 0, 5.6, 'D2', 1, 'D2', 0.35); horn(104, 6, 5.6, 'Eb2', 0.95, 'Eb2', 0.45);
+  horn(104, 12, 7.6, 'A2', 1, 'A2', 0.8); horn(105, 4, 3.8, 'G2', 0.9, 'G2', 0.6);
+  // While its weapons unfold the horn is silent. The missing note comes when they have all locked.
+  horn(107, 0, 14, 'Eb2', 1.1, 'D2', 1);
   kick(104, [0, 6, 10], 'boss', 0.7); kick(105, [0, 6, 10, 14], 'boss', 0.75);
   kick(106, [0, 4, 8, 10, 12], 'boss', 0.8); kick(107, [0, 4, 8, 10, 12, 13, 14, 15], 'boss', 0.85);
   for (const b of [104, 105, 106]) hit(b, 8, 'slab', 1, 0, 0.12);
@@ -330,25 +355,25 @@ function build(): Song {
     if (o.hats !== false) for (const p of [2, 6, 10, 14]) hit(b, p, 'open', 0.7, -0.15, 0.05);
   };
   for (let b = 108; b < 115; b++) bossBar(b, b - 108);
-  for (const b of [109, 111, 113]) roar(b, 8, 6, b === 111 ? 'Eb2' : 'D2', 0.75, 'D2', 0.7);
+  horn(110, 0, 6, 'Eb2', 0.7, 'Eb2', 0.6); horn(113, 0, 7, 'D2', 0.85, 'C2', 0.8);
   // Bar 115: the guard drops, everything stops for half a bar, and the shot lands.
   kick(115, [0, 4], 'boss', 0.85); chop(115, 'A0:4 A4:3 A7:1', { vel: 1 }); acid(115, Q[1], { to: 7, vel: 1, drive: 0.95, res: 0.85 });
   sub(115, 0, 6, 'D1', 1);
-  roar(115, 9, 7, 'A2', 1.1, 'D2', 1);
+  horn(115, 9, 6, 'A2', 1.05, 'D2', 1);
 
   // Texture phase: half speed, and the mix itself starts to run (see the smear in the mix stage).
   for (let b = 116; b < 120; b++) {
     kick(b, b % 2 ? [0, [7, 0.7]] : [0], 'boss', 0.55);
     chop(b, b % 2 ? 'A16:4-12 _:4 A20:4-12 _:4' : 'A0:4-12 _:4 A4:4-12 _:2 A14:2-12', { vel: 0.9, send: 0.4 });
     sub(b, 0, 15, ['D1', 'C1', 'Eb1', 'D1'][b - 116], 1, ['C1', 'Eb1', 'D1', 'C1'][b - 116]);
-    roar(b, 2, 13, ['D2', 'C2', 'Eb2', 'A1'][b - 116], 0.8, ['C2', 'Eb2', 'D2', 'D2'][b - 116], 0.2 + 0.2 * (b - 116));
   }
-  fx(116, 'stretch', 4, 0.9);
-  // Inside its head: voices, toms in the rhythm of the motif.
+  horn(116, 0, 15, 'D2', 0.95, 'C2', 0.5); horn(118, 0, 9, 'Eb2', 0.6, 'D2', 0.3);
+  fx(116, 'stretch', 4, 0.7);
+  // Watched from every side: hollow tones, and toms in the rhythm of the motif.
   for (let b = 120; b < 124; b++) {
     kick(b, MOTIF_STEPS.map((p, i) => [p, i === 2 ? 1 : 0.75] as const), 'tom', 0.5, 3);
-    MOTIF_STEPS.forEach((p, i) => lead(b, p, i === 4 ? 4 : 3, MOTIF_MINE[i] - (b % 2 ? 0 : 12), 'voice', 0.7, i / 4));
-    chord(b, 0, 16, b % 2 ? 'Eb3 G3 D4' : 'D3 F3 A3', 'choir', 0.5, 0.3);
+    MOTIF_STEPS.forEach((p, i) => lead(b, p, i === 4 ? 4 : 3, MOTIF_MINE[i] - (b % 2 ? 0 : 12), 'stare', 0.7, i / 4));
+    chord(b, 0, 16, b % 2 ? 'Eb3 G3 D4' : 'D3 F3 A3', 'choir', 0.36, 0.3);
     sub(b, 0, 14, b % 2 ? 'Eb1' : 'D1', 0.9);
     chop(b, 'C0:4r C8:4r C16:4r C24:4r', { vel: 0.5, lp: 3000, send: 0.5 });
   }
@@ -362,10 +387,11 @@ function build(): Song {
     sub(b, 0, 5, 'D1', 1); sub(b, 6, 3, 'D1', 0.9); sub(b, 10, 5, b === 126 ? 'F1' : 'Eb1', 1);
   }
   kick(127, [0, 4], 'boss', 0.8); chop(127, 'A0:4 A4:3 A4:1', { vel: 1 }); sub(127, 0, 7, 'D1', 1, 'Eb1');
-  roar(127, 9, 7, 'G2', 1, 'D2', 0.9);
+  horn(127, 9, 6, 'G2', 0.95, 'D2', 0.9);
 
   // Geometry phase. Written straight, then folded by the edits.
-  for (let b = 128; b < 134; b++) { bossBar(b, b - 128, { acidVel: 0.85 }); if (b % 2) roar(b, 4, 4, 'D2', 0.7, 'Eb2', 0.8); }
+  for (let b = 128; b < 134; b++) { bossBar(b, b - 128, { acidVel: 0.85 }); }
+  horn(130, 0, 7, 'Eb2', 0.75, 'Eb2', 0.8);
   const E = (dst: number, src: number, len: number, rev = false): void => { s.edits.push({ dst: 128 + dst / 16, src: 128 + src / 16, len: len / 16, rev }); };
   E(8, 0, 8, true); // 128: the bar folds in half
   E(20, 16, 4, true); E(28, 24, 4, true); // 129: in quarters
@@ -375,7 +401,7 @@ function build(): Song {
   E(88, 80, 3); E(91, 80, 3); E(94, 80, 1); E(95, 80, 0.5); E(95.5, 80, 0.5); // 133: stutter into the blast
   // 134: the blast. It rings for 0.19 s, then the mix stage freezes it until bar 138.
   chord(134, 0, 24, 'D2 A2 Eb3 G3 D4 A4', 'choir', 1.2, 1);
-  roar(134, 0, 20, 'D2', 1, 'D2', 1);
+  horn(134, 0, 20, 'D2', 1, 'D2', 1);
   sub(134, 0, 8, 'D1', 1);
   // 138: time slams back.
   for (const b of [138, 139]) {
@@ -383,7 +409,7 @@ function build(): Song {
     chop(b, b === 138 ? 'A0:3 A0:3 A4:2 A8:2 C10:2 A12:2 A14:2' : 'A16:3 A20:3 A28:2 A12:1 A12:1 A12:1 A12:1 A28:4', { vel: 1.1 });
     acid(b, Q[b === 138 ? 0 : 3], { vel: 1, drive: 1, res: 0.86, open: 0.86 });
     sub(b, 0, 15, 'D1', 1, b === 139 ? 'Eb1' : 'D1');
-    roar(b, 0, 15, b === 138 ? 'D2' : 'A2', 0.8, b === 138 ? 'Eb2' : 'D2', 0.9);
+    if (b === 138) horn(b, 0, 7, 'D2', 0.85, 'D2', 0.9);
   }
   hit(138, 0, 'crash', 1, 0, 0.2);
   // Desperation: it strips the renderer, and the band goes with it.
@@ -394,16 +420,113 @@ function build(): Song {
   const LOW = ['D1', 'Eb1', 'A1', 'G1', 'Eb1'];
   for (const b of [144, 145, 146, 147]) MOTIF_STEPS.forEach((p, i) => sub(b, p, [2.6, 2.6, 3.6, 1.7, 3.6][i], LOW[i], 1));
   sub(148, 0, 30, 'D1', 0.9, 'C1');
-  fx(148, 'missile', 2, 0.9, 1);
-  fx(149.75, 'suck', 0.25, 1);
   fx(150, 'finalhit', 1.5, 1);
-  roar(150, 2, 14, 'A2', 1, 'D1', 0.9);
+  horn(150, 2, 14, 'A2', 1, 'D1', 0.9);
   fx(150.25, 'drain', 1.75, 1);
   fx(151, 'alarm', 1, 0.8);
   for (let p = 0; p < 16; p++) hit(151, p, 'roll', 0.2 + p * 0.05, (p % 2 ? 1 : -1) * 0.2, 0.15);
   for (const p of [8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5]) hit(151, p, 'roll', 0.3 + p * 0.03, 0, 0.1);
   kick(151, [0, [4, 0.8], 8, 10, 12, 13, 14, 15], 'jungle', 0.7);
-  for (const m of markers('missile')) if (m.bar > 104 && m.bar < 148) fx(m.bar, 'missile', 0.75, 0.75, 1, m.bar % 4 < 2 ? -0.4 : 0.4);
+  // ---- The weapons. All of them come from the shared marker list.
+  const style = (bar: number): Style => (bar < 128 ? 'raw' : bar < 134 ? 'fold' : bar < 140 ? 'slam' : bar < 144 ? 'flat' : 'vector');
+  /** Level of each weapon at full velocity, in dB, measured from the dry sound. */
+  const LOUD: Record<string, number> = {
+    arm: -8, beam: -14, watch: -3.6, slow: -10.7, charge: -40, plasma: -1.5, plasmahit: -2.5,
+    plasmaburst: -3.8, salvo: -11.3, target: -13.2, missile: -7.6,
+  };
+  const fire = (bar: number, step: number, kind: string, dur: number, vel: number, value: number, o: Partial<SongFx> = {}): void => {
+    const loud = kind === 'laser' ? (value === 3 ? -8.3 : -10.8) : kind === 'armlock' ? 1.7 * value - 7 : LOUD[kind];
+    s.fx.push({ t: st(bar, step), dur, kind, vel, value, pan: 0, direct: true, style: style(bar), heard: heardVel(loud + 20 * Math.log10(vel)), ...o });
+  };
+  /**
+   * One line per burst, in scale steps above D. "!" marks the shots that hit hardest: mostly
+   * three, three, two against the straight kick. Where bursts follow each other they answer.
+   */
+  const RIFFS = [
+    '0! 0 0 1! 0 0 4! 3', '1! 0 0 1! 0 0 5! 4', '0! 1 2! 3 4! 5 6! 7!', // left, right, then both climb
+    '-1! -1 3 1! -1 -1 4! 3', '6! 3 1 -1! 6 3 1! -1',
+    '0! 0 1! 4!', // quad: the last chord is the one time stops on
+    '1! 1 1 5! 1 1 4! 3',
+    '7! 4 1 0! 0! 1 4 7!', '0! 4 3 1! 1! 3 4 0!', // folded bars get riffs that read the same both ways
+    '-1! -1 3 -1! 1 1 4! 3',
+    '0! 0 1! 1 3! 3! 4! 5!', // into the blast
+    '0! 0 0 4! 0 0 5! 4', '4! 4 5 4! 1 1 0! 0',
+    '0! 0 3 0! 0 3 1! 0',
+    '0! 1 4! 3 1! 0 1! 4', '4! 3 1! 0', // vector: the motif, played with guns
+    '0! 1 3! 4 5! 7 8! 11!', '11! 8 7! 4!',
+  ];
+  markers('laser').sort((a, b) => a.bar - b.bar).forEach((m, k) => {
+    const riff = RIFFS[k % RIFFS.length].split(' ');
+    const count = Math.round(m.dur * 16);
+    const quad = m.value === 3;
+    const look = style(m.bar);
+    for (let i = 0; i < count; i++) {
+      const tok = riff[i % riff.length];
+      const accent = tok.endsWith('!');
+      const near = 0.45 + (0.55 * (i + 1)) / count; // each burst walks towards us
+      const loud = (accent ? 1 : quad ? 0.66 : 0.6) * (0.78 + 0.22 * near) * (look === 'flat' ? 0.8 : look === 'vector' ? 0.85 : 1);
+      fire(m.bar, i, 'laser', steps(0.9), quad ? loud : loud * 0.86, m.value, { note: degree(parseInt(tok, 10), quad ? 62 : 74), accent, near });
+    }
+  });
+  for (const m of markers('arm')) {
+    // It locks on the sixth sixteenth of eight, clear of the next weapon starting to move.
+    const travel = m.dur * 12;
+    fire(m.bar, 0, 'arm', steps(travel), 0.7 + 0.1 * m.value, m.value);
+    fire(m.bar, travel, 'armlock', steps(4), 0.7 + 0.1 * m.value, m.value);
+  }
+  for (const m of markers('beam')) fire(m.bar, 0, 'beam', steps(m.dur * 16), 0.9, m.value, { note: n('D3') });
+  for (const m of markers('watch')) fire(m.bar, 0, 'watch', steps(m.dur * 16), 0.9, m.value);
+  for (const m of markers('slow')) fire(m.bar, 0, 'slow', steps(m.dur * 16), 0.8, m.value);
+  const shots = markers('plasma').sort((a, b) => a.bar - b.bar);
+  for (const m of markers('charge')) {
+    const shot = shots.find((p) => p.bar >= m.bar + m.dur);
+    // value carries how long it holds its breath before the shot, in seconds.
+    fire(m.bar, 0, 'charge', steps(m.dur * 16), 0.6 + 0.3 * (shot?.value ?? 1), shot ? (shot.bar - m.bar - m.dur) * 1.5 : 0);
+  }
+  const CROSSING = 0.75; // bars from muzzle to wall
+  for (const m of shots) {
+    fire(m.bar, 0, 'plasma', steps(CROSSING * 16), m.value, m.value);
+    // Where our missile meets it, the big impact is already the burst. This only adds the splash.
+    const met = markers('impact').some((i) => Math.abs(i.bar - m.bar - CROSSING) < 1e-6);
+    fire(m.bar + CROSSING, 0, 'plasmahit', steps(8), met ? 0.4 : m.value, m.value);
+  }
+  for (const m of markers('plasmaburst')) fire(m.bar, 0, 'plasmaburst', steps(8), style(m.bar) === 'vector' ? 0.75 : 0.9, m.value);
+  for (const m of markers('salvo')) {
+    const gap = (m.dur * 16) / m.value;
+    for (let i = 0; i < m.value; i++) {
+      // Launch notes run down the scale in fours. The first of every beat's worth is the loud one.
+      const accent = i === 0 || (i * gap) % 4 < gap - 1e-9;
+      const vel = (accent ? 0.85 : 0.55) * (8 / Math.max(8, m.value)) ** 0.35;
+      fire(m.bar, i * gap, 'salvo', steps(6), vel, m.value, { note: degree(11 - (i % 4) * 2 - ((i >> 2) % 3), 62), accent, pan: (i % 2 ? 1 : -1) * (0.45 + 0.5 * ((i * 5) % 7) / 6) });
+    }
+  }
+  for (const m of markers('target')) {
+    // Quarters, eighths, sixteenths, thirty-seconds.
+    const len = m.dur * 16;
+    for (let p = 0; p < len - 1e-9;) {
+      const u = p / len;
+      fire(m.bar, p, 'target', steps(0.5), 0.45 + 0.4 * u, m.value, { note: degree(u < 0.83 ? 11 : 14, 62), pan: 0.8 * (1 - u) * (Math.round(p * 2) % 4 < 2 ? 1 : -1) });
+      p += u < 1 / 3 - 1e-9 ? 4 : u < 2 / 3 - 1e-9 ? 2 : u < 5 / 6 - 1e-9 ? 1 : 0.5;
+    }
+  }
+  for (const m of markers('missile')) if (m.bar > 104) fire(m.bar, 0, 'missile', steps(m.bar >= 148 ? 24 : 12), 0.8, 1, { pan: m.bar % 4 < 2 ? -0.4 : 0.4 });
+
+  // The acid steps back while the guns are talking.
+  const talking = [...markers('laser'), ...markers('beam'), ...markers('salvo'), ...markers('plasmaburst').map((m) => ({ ...m, dur: 0.375 }))];
+  for (const a of s.acids) if (talking.some((m) => a.t >= st(m.bar) - 1e-9 && a.t < st(m.bar + m.dur) - 1e-9)) a.vel *= 0.56;
+
+  // Bullet time: the kick alone keeps counting, two beats and their echoes, and the band waits.
+  for (const m of markers('slow')) {
+    const from = st(m.bar), to = st(m.bar + m.dur), first = st(m.bar, 1);
+    const during = (e: { t: number }): boolean => e.t >= from - 1e-9 && e.t < to - 1e-9;
+    s.kicks = s.kicks.filter((k) => !during(k));
+    s.chops = s.chops.filter((c) => !(during(c) && c.t >= first - 1e-9));
+    s.hits = s.hits.filter((h) => !(during(h) && h.t >= first - 1e-9));
+    for (let p = 0; p < m.dur * 16; p += 4) kick(m.bar, [[p, p ? 0.8 : 0.95], [p + 2, 0.3]], 'mine', 0.35);
+    // And everyone is there when it ends.
+    if (m.bar + m.dur < 150) { hit(m.bar + m.dur, 0, 'crash', 0.85, 0.15, 0.15); if (!s.kicks.some((k) => Math.abs(k.t - to) < 1e-6)) kick(m.bar + m.dur, [0], 'boss', 0.85); }
+  }
+
   for (const m of markers('impact')) if (m.bar > 104 && m.bar < 148) fx(m.bar, m.bar === 134 ? 'blast' : 'impact', 1, m.value);
   for (const m of markers('shockwave')) fx(m.bar, 'shock', 1.5, m.bar < 108 ? 1 : 0.8);
   for (const m of markers('fold')) fx(m.bar, 'fold', 1, 0.7, m.value);
