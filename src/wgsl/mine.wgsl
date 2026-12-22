@@ -1,6 +1,7 @@
 // Geometry pass for the mine: march, find the material, light it.
 //#include "mine_core"
 //#include "materials_meta"
+//#include "mine_rooms"
 
 struct VO { @builtin(position) pos: vec4f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
@@ -117,7 +118,9 @@ fn shade(h: Hit) -> Shade {
   let gfx = (F.flags & GRAPHIC) != 0u;
   var edgeAnchor = vec2f(0.0);
 
-  if (kind == K_WALL || kind == K_CAP) {
+  if (kind >= K_NEON) { // scene 4, see mine_rooms.wgsl
+    let q = roomSurface(h, n, foot, facing); m = q.m; tu = q.tu; tv = q.tv; o.emit = q.emit; o.id = q.id; uv = q.uv;
+  } else if (kind == K_WALL || kind == K_CAP) {
     let E0 = vec3f((*S).e01.xy, 0.0); let E1 = vec3f((*S).e01.zw, 0.0); let E2 = vec3f((*S).e23.xy, 0.0); let E3 = vec3f((*S).e23.zw, 0.0);
     let wall = h.s.wall; var width = length(E1 - E0); var w = h.s.w;
     if (wall == 1u) { width = length(E2 - E1); } else if (wall == 2u) { width = length(E3 - E2); } else if (wall == 3u) { width = length(E0 - E3); }
@@ -316,9 +319,15 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u, @location(2) nrm: 
   let rd = normalize(viewRay(v.pos.xy));
   var w: Walk; var T0 = 0.0;
   if (!start(rd, &w, &T0)) { discard; }
-  let h = trace(w, T0, 320.0, 110);
+  var h = trace(w, T0, 320.0, 110);
+  var pool = Pool(false, h, vec3f(0.0), 0.0, 0.0); // scene 4: water and clear ice mirror the room
+  if (h.ok && (h.s.kind == K_WATER || h.s.kind == K_LOW)) {
+    pool = poolAt(h); if (pool.on) { h = trace(Walk(h.seg, h.p + vec3f(0.0, 0.02, 0.0), pool.rd, h.M), h.T, 320.0, 80); }
+  }
   if (!h.ok) { return FO(vec4f(0.0, 0.0, 0.0, 320.0), vec4u(0u, 0u, 0u, 0u), vec4f(0.5, 0.5, 0.0, 0.0), deviceDepth(320.0)); }
   var s = shade(h);
+  if (h.s.kind >= K_NEON) { s.flags |= roomPalette(h.seg); if (keepsColor(h.s.kind)) { s.l.tintLum *= 0.12; } }
+  if (pool.on) { s = poolShade(pool, s, h.T); h.T = pool.h.T; }
   var b = s.l.lum + s.emit;
   if ((F.flags & STRIP_LIGHT) != 0u) { b = 0.32; }
   if ((F.flags & STRIP_SURF) != 0u) { b = 0.0; }

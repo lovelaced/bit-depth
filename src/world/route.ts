@@ -1,5 +1,6 @@
 // The hand-authored route. Every phrase is placed in bars, so doors and bends land on the music.
 import { FLAG, Mine } from './mine.ts';
+import { buildGallery, buildHall, lightTwist } from './hall.ts';
 import type { Seg } from './mine.ts';
 import { HOVER, distanceAtBar } from './speed.ts';
 import { GREETINGS } from '../credits.ts';
@@ -18,7 +19,7 @@ export const ACCESS_LEN = 2430 - LAUNCH - (2137.5 - HOVER);
 
 export interface MineWorld {
   mine: Mine;
-  /** Flown in on bars 0-80. */
+  /** Flown in on bars 0-88. From bar 80 these are the corners of the pillar hall. */
   inbound: number[];
   /** Flown backwards on bars 152-176: the same places, then the access shaft to the reactor. */
   escape: number[];
@@ -92,6 +93,7 @@ export function buildMine(): MineWorld {
   // Scene 4: 540 degrees of roll in 20 segments.
   const twist = m.phrase(72, 80, 'twist', Array.from({ length: 20 }, (_, i) => `${i % 5 === 2 ? 'l6' : i % 5 === 4 ? 'r7' : '.'}~27`).join(' '), 4);
   m.fork = twist[twist.length - 1].id;
+  lightTwist(twist);
   const inbound = [...m.route];
 
   for (const [s, bar] of doors) s.doorBar = bar;
@@ -132,5 +134,8 @@ export function buildMine(): MineWorld {
   m.segs[m.fork].next = -1; // scene 4 attaches the pillar hall here
   const escape = m.retrace(forward, (s0) => mix(0.13, 0.42, clamp((s0 - MOUTH) / 2430)));
   m.route = inbound;
+  // Scene 4 comes last, so the escape above is a copy of the plain corridor, without windows or hall.
+  buildGallery(twist);
+  inbound.push(...buildHall(m));
   return { mine: m, inbound, escape };
 }

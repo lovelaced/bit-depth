@@ -32,7 +32,14 @@ export const FLAG = {
   BEAMS: 2048,
   FACADE: 4096, // flat wall at the exit with the next segment's opening cut into it
   LAMPBOX: 8192, // lamp A is a fixture, not a lit ceiling panel
+  // Scene 4, see world/hall.ts and wgsl/mine_rooms_core.wgsl. Bits 26 and 27 hold the room number.
+  NEON: 1 << 20, // lamps along one edge of the twist
+  GALLERY: 1 << 21, // windows in the left wall and a second corridor behind them
+  GATE_IN: 1 << 22, // a heavy gate between two rooms of the hall
+  GATE_OUT: 1 << 23,
+  HALL_DOOR: 1 << 24, // the wall we enter the hall through
 } as const;
+export const ROOM_SHIFT = 26;
 
 export interface Seg {
   id: number;
@@ -63,7 +70,7 @@ export interface Seg {
   seed: number;
   flags: number;
   /** Sign id from the atlas. Wall 4 is the facade; there `along` and `across` are meters from its center. */
-  sign?: { text: string; wall: number; along: number; across: number };
+  sign?: { text: string; wall: number; along: number; across: number; scale?: number };
   scene: number;
   /** How this segment was authored, so the escape can rebuild it with gentler bends. */
   def: {
