@@ -3,7 +3,8 @@
 // .25 = one beat, .0625 = one sixteenth).
 
 export type MarkerKind =
-  | 'door' // a steel door opens
+  | 'door' // a steel door opens (value 1 = plain, 2 = blue access, 3 = yellow access, 4 = red access)
+  | 'pickup' // the ship collects a spinning pickup (value = PICKUP id)
   | 'breathe' // the wall panel swells (scene 2)
   | 'blackout' // every light goes out
   | 'relight' // lights return with the wrong palette
@@ -40,18 +41,35 @@ export interface Marker {
   dur: number;
 }
 
+/** Pickups float on the route and spin. The ship flies through each one at its marker time. */
+export const PICKUP = { KEY_BLUE: 0, KEY_YELLOW: 1, KEY_RED: 2, ENERGY: 3, SHIELD: 4, MISSILES: 5 } as const;
+
 const m = (kind: MarkerKind, bar: number, value = 1, dur = 0): Marker => ({ kind, bar, value, dur });
 
 export const MARKERS: readonly Marker[] = [
   // Scene 1
-  ...[4, 6, 8, 10, 12, 14, 18, 22].map((b) => m('door', b, 1, 0.5)),
+  ...[4, 6, 8, 12, 22].map((b) => m('door', b, 1, 0.5)),
+  // Access doors. Each key is collected exactly one bar before its door opens.
+  m('pickup', 9, PICKUP.KEY_BLUE),
+  m('door', 10, 2, 0.5),
+  m('pickup', 13, PICKUP.KEY_YELLOW),
+  m('door', 14, 3, 0.5),
+  m('pickup', 17, PICKUP.KEY_RED),
+  m('door', 18, 4, 0.5),
+  m('pickup', 11.5, PICKUP.ENERGY),
+  m('pickup', 20, PICKUP.MISSILES),
+  m('pickup', 21, PICKUP.SHIELD),
   // Scene 2
   m('door', 28, 1, 0.5),
   m('breathe', 32, 1, 1),
   m('door', 36, 1, 0.5),
   m('blackout', 39, 1, 0.5),
   m('relight', 39.5),
-  // Scene 3
+  m('pickup', 26, PICKUP.ENERGY),
+  m('pickup', 30.5, PICKUP.SHIELD),
+  m('pickup', 37, PICKUP.ENERGY),
+  // Scene 3: more of them, spinning harder, arriving on the kicks
+  ...[41, 42, 43, 44.5, 45, 46, 50, 50.5, 53, 54.5, 57, 58, 58.5, 62, 62.5, 63].map((b, i) => m('pickup', b, 3 + (i % 3))),
   ...[48, 49.5, 51, 52, 53.5, 55].map((b) => m('blink', b, 1, 0.25)),
   m('worlds', 64, 1, 2),
   m('worlds', 68, 0, 0.25),
@@ -60,6 +78,7 @@ export const MARKERS: readonly Marker[] = [
   m('worlds', 71, 1, 0.25),
   m('worlds', 72, 0, 0.25),
   // Scene 4
+  ...[73, 74, 75, 76, 77, 78, 78.5, 79].map((b, i) => m('pickup', b, 3 + (i % 3))),
   m('room', 80, 0),
   m('room', 82.5, 1),
   m('room', 85, 2),
