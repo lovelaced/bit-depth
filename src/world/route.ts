@@ -25,6 +25,11 @@ export interface MineWorld {
   escape: number[];
 }
 
+/** Where each greeting hangs: bar we pass it, wall (1 right, 3 left), size. Solid walls, eyes on the road, one at a time. */
+const GREET_AT: readonly (readonly [number, number, number])[] = [
+  [5.75, 3, 1.5], [11, 1, 1.05], [21.5, 1, 1.4], [27, 1, 1.1], [33.2, 3, 1.2], [41.5, 1, 1.3],
+];
+
 export function buildMine(): MineWorld {
   const m = new Mine();
 
@@ -101,15 +106,19 @@ export function buildMine(): MineWorld {
 
   for (const [s, bar] of doors) s.doorBar = bar;
 
-  // Signs. The mine talks to its workers; greetings run through scenes 1 to 4.
+  // Signs. The mine talks to its workers. Greetings come first, so they get the walls that are easiest to read.
   const free = inbound.map((id) => m.segs[id]).filter((s) => s !== yard && s.len > 7);
-  const put = (bar: number, text: string, wall?: number) => {
+  const put = (bar: number, text: string, wall?: number, scale?: number) => {
     const want = ORIGIN + distanceAtBar(bar);
     const s = free.filter((q) => !q.sign).sort((x, y) => Math.abs(x.s0 + x.len / 2 - want) - Math.abs(y.s0 + y.len / 2 - want))[0];
     const side = wall ?? (hash(s.id * 17 + 3) > 0.5 ? 1 : 3);
     const w = s.side >= 0 && s.sideWall === side ? (side === 1 ? 3 : 1) : side;
-    s.sign = { text, wall: w, along: 0.5, across: w === 1 ? 0.58 : 0.42 };
+    s.sign = { text, wall: w, along: 0.5, across: w === 1 ? 0.58 : 0.42, scale };
   };
+  GREETINGS.forEach((_, i) => {
+    const [bar, wall, scale] = GREET_AT[i];
+    put(bar, `greet${i}`, wall, scale);
+  });
   put(5.4, 'days', 1);
   put(7.6, 'keep_clear');
   put(9.4, 'shaft');
@@ -122,7 +131,6 @@ export function buildMine(): MineWorld {
   put(35.2, 'reactor', 3);
   put(44, 'up', 1);
   put(60, 'reactor', 1);
-  GREETINGS.forEach((_, i) => put(5.9 + (i / (GREETINGS.length - 1)) * 71, i % 3 === 2 ? `greet${i}_paint` : `greet${i}`));
 
   // The way out: an access shaft from the reactor to the end of the twisting corridor, then every
   // segment we flew in through. Bends relax as the speed rises: at 90 m/s a 36 degree corner would

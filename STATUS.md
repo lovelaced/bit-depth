@@ -25,7 +25,6 @@
 
 - Verdict on the escape, the music and the rough cut.
 - Bar 176 stays as it is for now. Idea on hold: the stolen color erupts from the crater and floods the planet.
-- Real group names for the greetings.
 
 ## Next
 

@@ -541,7 +541,6 @@ export function defaultSigns(): SignEntry[] {
   return [
     s('title', TITLE, 'title'),
     ...GREETINGS.map((name, i) => s(`greet${i}`, name, 'panel')),
-    ...GREETINGS.map((name, i) => s(`greet${i}_paint`, name, 'stencil')),
     s('danger', 'DANGER', 'warning'),
     s('no_open_color', 'NO OPEN|COLOR', 'warning'),
     s('keep_clear', 'KEEP CLEAR', 'warning'),

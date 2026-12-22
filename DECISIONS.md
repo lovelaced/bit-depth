@@ -48,6 +48,8 @@ Departures from the build brief, and choices it left open.
   modeled from scratch in code, with no files, names or logos from the game.
 - **No flash limit and no calm version** (jet, Dec 22: "This is demoscene"). Rule 8 and section 8's flash and calm-mode parts of
   the brief no longer apply. The start screen keeps one line that warns about strobing.
+- **Greetings** (from jet, in order of importance): s3krit, slapvanilla, strind, peetzweg, jakpan, the admirals. One lit sign each
+  between bars 5 and 42, each on a wall that faces us; s3krit is first and largest.
 - **Homecoming:** from bar 187 the opening scene is drawn at negative time around the planet on the map screen, starting gray.
   The last frame runs into the first by construction.
 
