@@ -36,6 +36,16 @@ Departures from the build brief, and choices it left open.
 - **Exit bar 176:** in the last tenth of bar 175 the light eats the cockpit too, so the frame is fully white on the downbeat.
   The camera leaves the ship inside that white-out.
 
+- **No faces** (jet, Dec 22). The brief's sleeping face on the map, the Keeper's face and the faces in the rock are gone.
+  The mine now folds into our own ship, and we fall through ship after ship into the reactor. Eyes stay: the eye doors, the
+  eye in the cracked reactor, and eyes in the rock at bars 120-123.
+- **The boss is a warship** (jet, Dec 22) with lasers, homing missiles and plasma, still built from the walls of the mine
+  around the color core. Every shot is an event in `src/score/markers.ts`, read by both picture and sound.
+- **Rule 7 is relaxed for the ship** (jet, Dec 22): it may closely follow the original Descent ship, or better it. It is still
+  modeled from scratch in code, with no files, names or logos from the game.
+- **Homecoming:** from bar 187 the opening scene is drawn at negative time around the planet on the map screen, starting gray.
+  The last frame runs into the first by construction.
+
 ## Flash measurement
 
 `tests/flash.ts` counts a region as flashing when cells covering over a quarter of the frame change in the same direction
