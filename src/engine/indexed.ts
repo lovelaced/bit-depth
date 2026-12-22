@@ -31,6 +31,9 @@ export type OutputMode = 'indexed' | 'raw-index' | 'exit' | 'exit-in-glass';
 const BLOOM_LEVELS = 5;
 const POST_FLOATS = 28 + 64;
 
+/** Raw view of a packed index: high four bits in red, low four in green and blue. */
+const HALVES = Float32Array.from({ length: 1024 }, (_, i) => [(i >> 6) / 15, ((i >> 2) & 15) / 15, ((i >> 2) & 15) / 15, 1][i & 3]);
+
 export class IndexedRenderer {
   readonly size: InternalSize;
   readonly index: GPUTexture; // rg8uint: palette index, flags. After feedback.
@@ -366,6 +369,10 @@ export class IndexedRenderer {
     const tanX = Math.tan(f.cam.fovX / 2);
     L[20] = tanX;
     L[21] = (tanX * outH) / outW;
+    if (mode === 'raw-index' && f.post.pack > 0) { // two pictures in one byte: show its halves as two colors
+      L[3] = 0;
+      this.gpu.queue.writeBuffer(this.palBuf, 0, HALVES);
+    }
     this.gpu.queue.writeBuffer(this.lookBuf, 0, L);
     const pass = enc.beginRenderPass({ label: 'lookup', colorAttachments: [{ view: out, loadOp: 'clear', storeOp: 'store' }] });
     pass.setPipeline(this.lookupPipes.get(format)!);
