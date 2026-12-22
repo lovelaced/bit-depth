@@ -169,7 +169,10 @@ export const MARKERS: readonly Marker[] = [
   m('salvo', 130.5, 6, 0.25),
   m('laser', 131, 3, 0.5),
   m('charge', 132, 1, 1),
+  m('salvo', 133, 12, 0.5), // these three are still in the air when time stops, for us to weave through
   m('plasma', 133.25), // our missile meets it in the middle on bar 134
+  m('laser', 133.5, 3, 0.5),
+  m('plasmaburst', 133.75, 10),
   m('laser', 138.5, 3, 0.5),
   m('plasmaburst', 139, 16),
   m('laser', 139.25, 3, 0.5),
