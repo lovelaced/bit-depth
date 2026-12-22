@@ -1,0 +1,49 @@
+// Extra palettes for the fight. Ramps run in this order everywhere:
+// rock, slate, steel, rust, sodium, cold, hazard, vein A, B, C, acid, flesh, hull, trim, phosphor, white.
+import { buildPalette, extraPalettes, meanLightness } from '../../engine/palettes.ts';
+import type { Palette, RampSpec } from '../../engine/palettes.ts';
+
+type H = readonly [number, number, number];
+const r = (h: H, c: number, l0: number, l1: number, peak = 0.6, tip = 0.5): RampSpec => ({ h, c, l: [l0, l1], peak, tip });
+
+/** Two-hue scheme: shadows of one hue, light of another, accents spread around the wheel. */
+function scheme(shadow: number, light: number, accent: readonly number[], chroma: number): RampSpec[] {
+  const s = (c: number, l1 = 0.8): RampSpec => r([shadow, (shadow + light) / 2, light], c * chroma, 0.075, l1, 0.55, 0.45);
+  const a = (i: number, c: number, l1 = 0.9): RampSpec => r([accent[i] - 22, accent[i], accent[i] + 22], c, 0.09, l1, 0.62, 0.55);
+  return [
+    s(0.1), s(0.12), s(0.07, 0.9), r([light - 25, light, light + 15], 0.16 * chroma, 0.08, 0.78),
+    a(0, 0.2, 0.94), a(1, 0.18), a(2, 0.18, 0.92), a(3, 0.21, 0.86), a(4, 0.16), a(5, 0.2, 0.85), a(6, 0.2, 0.93),
+    r([light - 10, light + 5, light + 25], 0.15 * chroma, 0.08, 0.82), r([shadow, light, 95], 0.05, 0.09, 0.95),
+    a(7, 0.21), a(8, 0.18, 0.93), r([shadow, light, 95], 0.03, 0.08, 0.985),
+  ];
+}
+
+const SPECS: Record<string, RampSpec[]> = {
+  /** Shockwave palettes, colour phase. Each one flips shadow and light hue against the last. */
+  keeperEmber: scheme(300, 40, [45, 330, 80, 0, 200, 290, 130, 20, 165], 1),
+  keeperToxic: scheme(255, 135, [120, 330, 100, 350, 190, 60, 135, 340, 140], 1),
+  keeperRose: scheme(200, 350, [15, 190, 60, 340, 175, 300, 150, 185, 20], 1),
+  keeperGold: scheme(270, 85, [75, 260, 95, 10, 215, 310, 125, 250, 90], 1),
+  keeperIce: scheme(290, 220, [45, 210, 85, 340, 190, 270, 150, 30, 200], 1),
+  /** The liquid phase: wet green blacks with skin-pink light. */
+  keeperLiquid: scheme(185, 10, [30, 170, 65, 350, 185, 320, 145, 175, 25], 1.15),
+  /** What the Keeper sees. Hunter's false color: everything cold, the ship burning. */
+  keeperSight: [
+    r([285, 275, 250], 0.13, 0.08, 0.74), r([280, 265, 235], 0.14, 0.08, 0.74), r([285, 250, 200], 0.12, 0.08, 0.8), r([300, 320, 350], 0.17, 0.09, 0.74),
+    r([20, 60, 95], 0.19, 0.12, 0.95), r([250, 225, 200], 0.14, 0.09, 0.9), r([30, 70, 100], 0.18, 0.12, 0.94), r([330, 350, 15], 0.21, 0.1, 0.86),
+    r([200, 185, 165], 0.14, 0.1, 0.9), r([290, 285, 280], 0.2, 0.09, 0.84), r([150, 135, 115], 0.2, 0.1, 0.93), r([310, 335, 5], 0.18, 0.08, 0.82),
+    r([25, 65, 100], 0.2, 0.2, 0.97), r([10, 40, 80], 0.22, 0.2, 0.95), r([25, 60, 95], 0.19, 0.12, 0.95), r([30, 75, 105], 0.12, 0.1, 0.985),
+  ],
+  /** The folding room: blueprint blue against orange edges. */
+  keeperFold: scheme(265, 245, [55, 235, 75, 20, 205, 285, 140, 40, 60], 1.1),
+};
+
+export const PHASE_PALETTES: Record<string, Palette> = {};
+for (const [name, spec] of Object.entries(SPECS)) {
+  const p = buildPalette(spec);
+  PHASE_PALETTES[name] = p;
+  extraPalettes.set(name, p);
+}
+/** Consecutive palettes must keep the picture equally bright. Used by the lab to check. */
+export const brightnessReport = (): Record<string, number> =>
+  Object.fromEntries(Object.entries(PHASE_PALETTES).map(([k, p]) => [k, Math.round(meanLightness(p) * 1000) / 1000]));
