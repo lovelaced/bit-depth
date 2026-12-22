@@ -1,81 +1,117 @@
-// Folds the map. Each run of corridors is a chain of rigid pieces hinged at its portals. Folding turns
-// the hinges from their real angles to the angles of the ship, so corridors keep their length on the way.
-import { clamp, mix, smoother } from '../../engine/math.ts';
+// Folds the map. The tunnel splits into lengths that wind up into one thick cable around the ship's long
+// axis, every length a strand. Then the cable unscrews onto the hull from tail to nose, one section per hit.
+import { clamp, mix, smooth, smoother } from '../../engine/math.ts';
+import { AXLE_Y, NOSE, TAIL } from './chart.ts';
 import type { Chart } from './chart.ts';
-import { qApply, qInvMul, qMul, qSlerp } from './quat.ts';
+import { qApply, qFrom, qSlerp } from './quat.ts';
+
+/** Bars. The mine lets go at FREE, and each hit slams one more section into place. The lead plays on all of them. */
+export const FREE = 90.2;
+export const LOCK: readonly number[] = [90.75, 90.875, 91, 91.125, 91.25, 91.3125];
+/** How far toward the nose each hit gets: engines and fins, wings, their guns, canopy, gun barrels, nose. */
+const REACH: readonly number[] = [-1.75, -0.75, 0.2, 1.2, 2.3, NOSE + 0.1];
+/** Length of the piece that bends between cable and hull, in ship meters. */
+const BEND = 1.5;
+const START = TAIL - BEND;
+/** Radius of the cable, how tightly it is twisted (radians per meter), and how fast it turns (radians per bar). */
+const THICK = 1.12;
+const TWIST = 0.62;
+const TURN = 5.5;
+/** Bars a section takes to come down. It is fastest when it hits. The first one has the longest way. */
+const FALL: readonly number[] = [0.24, 0.12, 0.12, 0.12, 0.12, 0.1];
+
+/** How far toward the nose the hull is finished. */
+export function front(bar: number): number {
+  let z = START;
+  LOCK.forEach((hit, i) => {
+    const x = clamp((bar - hit) / FALL[i] + 1);
+    z += (REACH[i] - (i ? REACH[i - 1] : START)) * x * x;
+  });
+  return z;
+}
+/** The hit that locks a point of the hull. */
+export const lockOf = (z: number): number => LOCK[Math.max(0, REACH.findIndex((r) => z <= r))];
 
 export class Folder {
   /** Map positions of all portal corners: 4 corners x 3 floats per joint. */
   readonly corner: Float32Array;
   /** Joint positions, 3 per joint. */
   readonly P: Float64Array;
+  /** 0 a piece of the mine, 1 a strand of the cable or part of the ship. Per joint. */
+  readonly wound: Float32Array;
+  /** Middle of everything drawn, by length. */
+  readonly middle: [number, number, number] = [0, 0, 0];
   private c: Chart;
   private Q: Float64Array;
-  private relRaw: Float64Array;
-  private relShip: Float64Array;
-  private dRaw: Float64Array;
-  private dShip: Float64Array;
-  private q = new Float64Array(8);
 
   constructor(c: Chart) {
     this.c = c;
-    const n = c.joints;
-    this.corner = new Float32Array(n * 12);
-    this.P = new Float64Array(n * 3);
-    this.Q = new Float64Array(n * 4);
-    this.relRaw = new Float64Array(n * 4);
-    this.relShip = new Float64Array(n * 4);
-    this.dRaw = new Float64Array(n * 3);
-    this.dShip = new Float64Array(n * 3);
-    const inv = new Float64Array(4);
-    for (const r of c.runs) {
-      for (let j = r.joint; j < r.joint + r.n; j++) {
-        for (const [P, Q, rel, d] of [[c.rawP, c.rawQ, this.relRaw, this.dRaw], [c.shipP, c.shipQ, this.relShip, this.dShip]] as const) {
-          qInvMul(rel, j * 4, Q, j * 4, Q, j * 4 + 4);
-          for (let k = 0; k < 3; k++) inv[k] = -Q[j * 4 + k];
-          inv[3] = Q[j * 4 + 3];
-          const o = j * 3;
-          qApply(d, o, inv, 0, P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2], 0, 0, 0);
+    this.corner = new Float32Array(c.joints * 12);
+    this.P = new Float64Array(c.joints * 3);
+    this.Q = new Float64Array(c.joints * 4);
+    this.wound = new Float32Array(c.joints);
+  }
+
+  update(bar: number): void {
+    const { c, P, Q, corner, wound } = this;
+    const { at, basis: B, scale } = c.ship;
+    if (bar <= FREE || bar >= LOCK[LOCK.length - 1]) {
+      const done = bar > FREE;
+      P.set(done ? c.shipP : c.rawP);
+      Q.set(done ? c.shipQ : c.rawQ);
+      wound.fill(done ? 1 : 0);
+    } else {
+      const zf = front(bar);
+      const spin = TURN * Math.max(0, LOCK[0] - FALL[0] / 2 - bar);
+      // Where every joint is: on its way from the mine into the cable, or from the cable onto the hull.
+      for (let j = 0; j < c.joints; j++) {
+        const start = FREE + 0.06 * (1 - c.along[j]); // the near end lets go first
+        const e = (wound[j] = smoother(start, start + 0.28, bar));
+        const a1 = c.round[j * 3], r1 = c.round[j * 3 + 1], z1 = c.round[j * 3 + 2];
+        const a0 = c.strand[j * 2], z0 = c.strand[j * 2 + 1];
+        const on = 1 - smooth(0, BEND, z1 - zf);
+        const a = mix(a0 + TWIST * (z0 - zf) + spin, a1, on);
+        const r = mix(THICK, r1, on);
+        const x = Math.cos(a) * r * scale, y = (Math.sin(a) * r + AXLE_Y) * scale, z = mix(z0, z1, on) * scale;
+        for (let k = 0; k < 3; k++) {
+          const p = at[k] + B.r[k] * x + B.u[k] * y + B.f[k] * z;
+          P[j * 3 + k] = mix(c.rawP[j * 3 + k], p, e);
+        }
+      }
+      // Which way they point: along the run, ceiling away from the axis, as in the finished ship.
+      const [ox, oy, oz] = [0, 1, 2].map((k) => at[k] + B.u[k] * AXLE_Y * scale);
+      for (const r of c.runs) {
+        for (let j = r.joint; j <= r.joint + r.n; j++) {
+          const p = Math.max(r.joint, j - 1) * 3, n = Math.min(r.joint + r.n, j + 1) * 3;
+          let fx = P[n] - P[p], fy = P[n + 1] - P[p + 1], fz = P[n + 2] - P[p + 2];
+          const fl = Math.hypot(fx, fy, fz) || 1;
+          fx /= fl; fy /= fl; fz /= fl;
+          let ux = P[j * 3] - ox, uy = P[j * 3 + 1] - oy, uz = P[j * 3 + 2] - oz;
+          const along = ux * B.f[0] + uy * B.f[1] + uz * B.f[2];
+          ux -= B.f[0] * along; uy -= B.f[1] * along; uz -= B.f[2] * along;
+          const d = ux * fx + uy * fy + uz * fz;
+          ux -= fx * d; uy -= fy * d; uz -= fz * d;
+          const ul = Math.hypot(ux, uy, uz) || 1;
+          ux /= ul; uy /= ul; uz /= ul;
+          qFrom(Q, j * 4, uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx, ux, uy, uz, fx, fy, fz);
+          if (wound[j] < 1) qSlerp(Q, j * 4, c.rawQ, j * 4, Q, j * 4, smooth(0, 0.6, wound[j]));
         }
       }
     }
-  }
-
-  /** fold: 0 = the mine as it is, 1 = the ship. */
-  update(fold: number): void {
-    const { c, P, Q, q, corner, relRaw, relShip, dRaw, dShip } = this;
-    for (const r of c.runs) {
-      const f = smoother(0, 1, clamp(fold * 1.5 - r.delay * 0.5));
-      const a = r.joint;
-      const z = a + r.n;
-      if (f <= 0 || f >= 1) {
-        const fromP = f <= 0 ? c.rawP : c.shipP, fromQ = f <= 0 ? c.rawQ : c.shipQ;
-        for (let i = a * 3; i < (z + 1) * 3; i++) P[i] = fromP[i];
-        for (let i = a * 4; i < (z + 1) * 4; i++) Q[i] = fromQ[i];
-      } else {
-        const m = a + (r.n >> 1);
-        for (let k = 0; k < 3; k++) P[m * 3 + k] = mix(c.rawP[m * 3 + k], c.shipP[m * 3 + k], f);
-        qSlerp(Q, m * 4, c.rawQ, m * 4, c.shipQ, m * 4, f);
-        for (let j = m; j < z; j++) {
-          qSlerp(q, 0, relRaw, j * 4, relShip, j * 4, f);
-          const d = j * 3;
-          qApply(P, d + 3, Q, j * 4, mix(dRaw[d], dShip[d], f), mix(dRaw[d + 1], dShip[d + 1], f), mix(dRaw[d + 2], dShip[d + 2], f), P[d], P[d + 1], P[d + 2]);
-          qMul(Q, j * 4 + 4, Q, j * 4, q, 0);
-        }
-        for (let j = m - 1; j >= a; j--) {
-          qSlerp(q, 0, relRaw, j * 4, relShip, j * 4, f);
-          for (let k = 0; k < 3; k++) q[k] = -q[k]; // conjugate
-          qMul(Q, j * 4, Q, j * 4 + 4, q, 0);
-          const d = j * 3;
-          qApply(P, d, Q, j * 4, -mix(dRaw[d], dShip[d], f), -mix(dRaw[d + 1], dShip[d + 1], f), -mix(dRaw[d + 2], dShip[d + 2], f), P[d + 3], P[d + 4], P[d + 5]);
-        }
-      }
-      for (let j = a; j <= z; j++) {
-        const s = mix(1, c.section[j], f);
-        const p = j * 3;
-        for (let i = 0; i < 4; i++) {
-          qApply(corner, j * 12 + i * 3, Q, j * 4, c.quad[j * 8 + i * 2] * s, c.quad[j * 8 + i * 2 + 1] * s, 0, P[p], P[p + 1], P[p + 2]);
-        }
+    const m = this.middle;
+    m[0] = m[1] = m[2] = 0;
+    let sum = 0;
+    for (const q of c.tubes) {
+      if (q.depth) continue;
+      sum += q.seg.len;
+      for (let k = 0; k < 3; k++) m[k] += (P[q.a * 3 + k] + P[q.b * 3 + k]) * 0.5 * q.seg.len;
+    }
+    for (let k = 0; k < 3; k++) m[k] /= sum;
+    for (let j = 0; j < c.joints; j++) {
+      const s = mix(1, c.section[j], wound[j]);
+      const p = j * 3;
+      for (let i = 0; i < 4; i++) {
+        qApply(corner, j * 12 + i * 3, Q, j * 4, c.quad[j * 8 + i * 2] * s, c.quad[j * 8 + i * 2 + 1] * s, 0, P[p], P[p + 1], P[p + 2]);
       }
     }
   }

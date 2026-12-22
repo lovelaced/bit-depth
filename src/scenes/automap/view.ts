@@ -1,6 +1,6 @@
 // When things happen on the map, and where its camera is. Pure functions of song time.
 // The small display and the full-screen scene use the same camera, so one can become the other.
-import { add, clamp, invB, lookAt, mix, mul, mulB, norm, smooth, smoother, sub, xform, ypr } from '../../engine/math.ts';
+import { add, clamp, dot, invB, lookAt, mix, mul, mulB, norm, smooth, smoother, sub, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import type { FrameState } from '../../engine/types.ts';
 import { BAR } from '../../timeline.ts';
@@ -38,9 +38,6 @@ export interface Shot {
   dim: number;
 }
 const rad = (d: number): number => (d * Math.PI) / 180;
-
-/** How far the mine has folded into the ship, 0 to 1. */
-export const foldAt = (bar: number): number => mix(smooth(AT.fold0, AT.fold1, bar), clamp((bar - AT.fold0) / (AT.fold1 - AT.fold0)), 0.5);
 
 export class MapCamera {
   private w: MineWorld;
@@ -106,8 +103,11 @@ export class MapCamera {
     return travel(orbit, ship, this.overview(bar), this.overAt(bar), k, k);
   }
 
-  /** Bars 90.2 to 94, while the mine folds up and after: the camera in map space, close to the new ship. */
-  folding(bar: number): Shot {
+  /**
+   * Bars 90.2 to 94, while the mine folds up and after: the camera in map space, close to the new ship.
+   * `middle` is where the mine is while it winds up, so it stays large and in the center of the frame.
+   */
+  folding(bar: number, middle: V3 | null = null): Shot {
     const { ship } = this.c;
     const p = heroPose(bar);
     const m = ship.scale;
@@ -116,9 +116,18 @@ export class MapCamera {
       pos: add(ship.at, xform(ship.basis, mul(p.pos, m))), basis: mulB(ship.basis, p.basis), fovX: heroFov(bar),
       near: (r - 2.4) * m, far: (r + 4.6) * m, dim: 0.3,
     };
-    // First the corridors let go, then we move in.
-    const k = smoother(AT.fold0 + 0.12, AT.fold1 + 0.1, bar);
-    return k >= 1 ? hero : travel(this.shot(bar, null), this.overAt(bar), hero, add(hero.pos, mul(hero.basis.f, reach(bar, 0) * m)), k, k);
+    // We close in while the mine winds up, so it fills the frame all the way. The hull locks in the final view.
+    const k = smoother(AT.fold0 + 0.06, 90.66, bar);
+    const turn = smoother(AT.fold0 + 0.05, 90.78, bar);
+    if (turn >= 1) return hero;
+    const focus = add(hero.pos, mul(hero.basis.f, reach(bar, 0) * m));
+    const shot = travel(this.shot(bar, null), this.overAt(bar), hero, focus, k, turn);
+    const track = middle ? smooth(90.3, 90.44, bar) * (1 - smooth(90.5, 90.74, bar)) : 0;
+    if (!middle || track <= 0) return shot;
+    const deep = sub(middle, shot.pos);
+    const away = dot(deep, shot.basis.f);
+    const beside = sub(deep, mul(shot.basis.f, away));
+    return { ...shot, pos: add(shot.pos, mul(add(beside, mul(shot.basis.f, away * 0.3)), track)) };
   }
   /** The same camera in the space of the ship. */
   aboard(shot: Shot): Pose {

@@ -17,12 +17,12 @@ import { metersToMouth } from '../../world/speed.ts';
 import { cells, wallPoint } from '../arena/cells.ts';
 import { RUN, buildChart } from './chart.ts';
 import type { Chart } from './chart.ts';
-import { Folder } from './fold.ts';
+import { FREE, Folder, lockOf } from './fold.ts';
 import { UNIT, compose, inverse, levels, placed, reach } from './nest.ts';
 import type { Mat, Window } from './nest.ts';
 import { plainShip } from './wires.ts';
 import { VERTEX_LAYOUT } from '../../meshes/mesh.ts';
-import { AT, MapCamera, foldAt, travelled } from './view.ts';
+import { AT, MapCamera, travelled } from './view.ts';
 import type { Shot } from './view.ts';
 
 const MAX_LINES = 6000;
@@ -59,6 +59,8 @@ export class MapDisplay {
   private L = new Float32Array(MAX_LINES * LINE_FLOATS);
   private u = new Float32Array(40);
   private hot: Float32Array;
+  /** Bar at which each tube locks onto the hull. */
+  private lock: Float32Array;
   /** Map space to view space while the mine folds. Null when the line shader does it. */
   private toView: Mat | null = null;
   /** The view through the folded ship's own screen. Corridors behind it are left out. */
@@ -94,6 +96,7 @@ export class MapDisplay {
     this.folder = new Folder(this.chart);
     this.camera = new MapCamera(world, this.chart);
     this.hot = new Float32Array(this.chart.tubes.length);
+    this.lock = Float32Array.from(this.chart.tubes, (q) => lockOf(Math.max(this.chart.round[q.a * 3 + 2], this.chart.round[q.b * 3 + 2])));
 
     const { ship } = this.chart;
     this.fromShip = inverse(placed(ship.at, ship.basis, ship.scale));
@@ -179,7 +182,8 @@ export class MapDisplay {
     } else if (bar < AT.through) {
       power = bar < AT.lean ? cockpit.power : 1;
       const folding = bar >= AT.fold0;
-      shot = folding ? this.camera.folding(bar) : this.camera.shot(bar, s);
+      this.folder.update(bar);
+      shot = folding ? this.camera.folding(bar, this.folder.middle) : this.camera.shot(bar, s);
       this.cam = shot.pos;
       if (folding) {
         const [ship] = levels(bar, this.camera.aboard(shot), 1);
@@ -189,10 +193,10 @@ export class MapDisplay {
         this.hole = ship.own;
       }
       this.mineLines(t, bar);
-      if (bar < AT.fold0 + 0.5) {
+      if (bar < AT.fold0 + 0.12) {
         const ship = this.camera.ship(bar, s);
         const k = smooth(AT.wake + 0.15, AT.wake + 0.8, bar);
-        this.marker(ship.pos, ship.basis, shot, k, 1 - smooth(AT.fold0, AT.fold0 + 0.5, bar));
+        this.marker(ship.pos, ship.basis, shot, k, 1 - smooth(AT.fold0, AT.fold0 + 0.12, bar));
         if (k < 0.6 && spot) this.pixel(spot, 1, RAMP.PHOSPHOR);
       }
     } else if (bar < 96) {
@@ -366,10 +370,8 @@ export class MapDisplay {
   /** The mine on the way in, and the ship it folds into. */
   private mineLines(t: number, bar: number): void {
     const { chart, folder, hot, box } = this;
-    const fold = foldAt(bar);
-    folder.update(fold);
     // Each blip of the lead lights one segment, further along the route than the last. Ticks and bass get no answer.
-    // From bar 92 on the blips belong to the running lights.
+    // While the mine folds, the lead slams the hull together. From bar 92 on it blinks the running lights.
     hot.fill(0);
     if (bar >= AT.lean && bar < AT.power) {
       const lane = score.lanes.lead;
@@ -381,13 +383,14 @@ export class MapDisplay {
         hot[k] = Math.max(hot[k], Math.exp(-(t - e.t) * 4.5));
       }
     }
+    const rest = 1 - smooth(FREE, FREE + 0.2, bar) + smooth(91.3, 91.4, bar);
     const S = travelled(bar);
     const all = smooth(AT.lean, AT.inside, bar); // from here on every known corridor is equally present
     const ship = smooth(AT.fold0, AT.fold1, bar);
     const hush = 1 - 0.5 * smooth(91.5, 91.95, bar); // the breath before the power comes on
-    const x = (bar - AT.power) * BAR;
-    const on = x < 0 ? 0 : 1 - Math.exp(-x * 14);
-    const surge = x < 0 ? 0 : Math.exp(-x * 3.2);
+    const since = (bar - AT.power) * BAR;
+    const on = since < 0 ? 0 : 1 - Math.exp(-since * 14);
+    const surge = since < 0 ? 0 : Math.exp(-since * 3.2);
     const lit = mix(hush, 1 + 1.1 * surge, on) * (bar > AT.dive ? smooth(0.55, 1.1, reach(bar, 0)) : 1);
     chart.tubes.forEach((tube, i) => {
       let r = clamp((S - tube.seen + 5) / 9);
@@ -407,13 +410,18 @@ export class MapDisplay {
         if (on > 0 && kind === RUN.ENGINE) box.ramp = RAMP.SODIUM;
         if (on > 0 && kind === RUN.LAMP) { box.ramp = RAMP.WHITE; box.glow = 0.5 * on; }
         box.glow = Math.max(box.glow, 0.5 * surge * on);
+        // Side passages slip into the cable and come out again where the hull needs them.
+        if (kind !== RUN.HULL && bar < this.lock[i]) box.lum *= 1 - smooth(0.25, 0.8, folder.wound[tube.a]);
         // The doors we flew through are the only colored parts of the hull.
         if (tube.door >= 0) { box.ramp = tube.door; box.lum = Math.max(box.lum, 1.15 * lit * ship); box.wide = 1 + 0.35 * ship; }
       }
-      if (hot[i] > 0.02) {
-        box.lum = Math.max(box.lum, 1.7 * hot[i]);
-        if (hot[i] > 0.25) box.ramp = RAMP.WHITE;
-        box.glow = Math.max(box.glow, 0.5 * hot[i]);
+      const x = bar >= AT.fold1 ? -1 : (bar - this.lock[i]) * BAR;
+      const slam = x < 0 ? 0 : Math.exp(-x * 13) * (1 - smooth(91.33, 91.4, bar));
+      const flash = Math.max(hot[i] * rest, slam);
+      if (flash > 0.02) {
+        box.lum = Math.max(box.lum, 1.7 * flash);
+        if (hot[i] * rest > 0.25 || slam > 0.5) box.ramp = RAMP.WHITE;
+        box.glow = Math.max(box.glow, 0.5 * flash);
       }
       box.grow = r;
       box.first = tube.first;

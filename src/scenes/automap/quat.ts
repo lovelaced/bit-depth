@@ -4,23 +4,22 @@ import { toQuat } from '../arena/tracks.ts';
 
 export const quatOf = (b: Basis): readonly number[] => toQuat(b);
 
-/** o = a * b */
-export function qMul(o: Float64Array, oi: number, a: Float64Array, ai: number, b: Float64Array, bi: number): void {
-  const ax = a[ai], ay = a[ai + 1], az = a[ai + 2], aw = a[ai + 3];
-  const bx = b[bi], by = b[bi + 1], bz = b[bi + 2], bw = b[bi + 3];
-  o[oi] = aw * bx + ax * bw + ay * bz - az * by;
-  o[oi + 1] = aw * by - ax * bz + ay * bw + az * bx;
-  o[oi + 2] = aw * bz + ax * by - ay * bx + az * bw;
-  o[oi + 3] = aw * bw - ax * bx - ay * by - az * bz;
-}
-/** o = conj(a) * b */
-export function qInvMul(o: Float64Array, oi: number, a: Float64Array, ai: number, b: Float64Array, bi: number): void {
-  const ax = -a[ai], ay = -a[ai + 1], az = -a[ai + 2], aw = a[ai + 3];
-  const bx = b[bi], by = b[bi + 1], bz = b[bi + 2], bw = b[bi + 3];
-  o[oi] = aw * bx + ax * bw + ay * bz - az * by;
-  o[oi + 1] = aw * by - ax * bz + ay * bw + az * bx;
-  o[oi + 2] = aw * bz + ax * by - ay * bx + az * bw;
-  o[oi + 3] = aw * bw - ax * bx - ay * by - az * bz;
+/** The quaternion of a basis given as right, up and forward. */
+export function qFrom(o: Float64Array, i: number, rx: number, ry: number, rz: number, ux: number, uy: number, uz: number, fx: number, fy: number, fz: number): void {
+  const tr = rx + uy + fz;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1) * 2;
+    o[i] = (uz - fy) / s; o[i + 1] = (fx - rz) / s; o[i + 2] = (ry - ux) / s; o[i + 3] = s / 4;
+  } else if (rx > uy && rx > fz) {
+    const s = Math.sqrt(1 + rx - uy - fz) * 2;
+    o[i] = s / 4; o[i + 1] = (ux + ry) / s; o[i + 2] = (fx + rz) / s; o[i + 3] = (uz - fy) / s;
+  } else if (uy > fz) {
+    const s = Math.sqrt(1 + uy - rx - fz) * 2;
+    o[i] = (ux + ry) / s; o[i + 1] = s / 4; o[i + 2] = (fy + uz) / s; o[i + 3] = (fx - rz) / s;
+  } else {
+    const s = Math.sqrt(1 + fz - rx - uy) * 2;
+    o[i] = (fx + rz) / s; o[i + 1] = (fy + uz) / s; o[i + 2] = s / 4; o[i + 3] = (ry - ux) / s;
+  }
 }
 /** Shortest-path blend. */
 export function qSlerp(o: Float64Array, oi: number, a: Float64Array, ai: number, b: Float64Array, bi: number, t: number): void {

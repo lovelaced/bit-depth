@@ -2,7 +2,7 @@
 // Built once from the segment graph. Every joint is a real portal, every edge an edge of a real segment.
 //
 // Map space: meters, x right, y up, z away from the viewer.
-import { IDENT, add, cross, dot, hash, invB, lookAt, mix, mul, mulB, norm, sub, xform, ypr } from '../../engine/math.ts';
+import { IDENT, add, clamp, cross, dot, invB, lookAt, mix, mul, mulB, norm, sub, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import type { MineWorld } from '../../world/route.ts';
 import type { Quad, Seg } from '../../world/mine.ts';
@@ -18,8 +18,6 @@ export interface Run {
   kind: number;
   joint: number; // first joint
   n: number; // tubes in this run, so n + 1 joints
-  /** 0..1, when this run starts to move. */
-  delay: number;
 }
 
 export interface Tube {
@@ -44,6 +42,12 @@ export interface Chart {
   rawQ: Float64Array;
   shipP: Float64Array;
   shipQ: Float64Array;
+  /** Ship space, around the ship's long axis, 3 per joint: angle, radius, z. Angles run on without jumps. */
+  round: Float64Array;
+  /** The cable the mine winds into on the way, 2 per joint: angle, z. Every run is one straight strand. */
+  strand: Float64Array;
+  /** Place along the route, 0 to 1, per joint. */
+  along: Float32Array;
   /** Portal corners in the portal plane, 8 per joint. */
   quad: Float32Array;
   /** Cross-section scale in the ship. */
@@ -57,6 +61,11 @@ export interface Chart {
   /** The folded ship on the map: map = at + basis * (ship space) * scale. */
   ship: { at: V3; basis: Basis; scale: number };
 }
+
+/** Height of the ship's long axis, and its two ends. */
+export const AXLE_Y = -0.1;
+export const TAIL = -2.9;
+export const NOSE = 3.5;
 
 const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const lerp = (a: V3, b: V3, t: number): V3 => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
@@ -82,7 +91,7 @@ function along(c: readonly V3[], n: number): V3[] {
   return out;
 }
 
-interface Chain { ids: number[]; kind: number; pts: readonly V3[]; closed: boolean; scale: number; delay: number }
+interface Chain { ids: number[]; kind: number; pts: readonly V3[]; closed: boolean; scale: number }
 
 /**
  * The ship's main edges as one long tour. The access doors sit early on the route, so it starts where the
@@ -164,7 +173,7 @@ export function buildChart(w: MineWorld): Chart {
   const chains: Chain[] = [];
   let at = 0;
   edges.forEach((e, i) => {
-    chains.push({ ids: route.slice(at, at + count[i]), kind: RUN.HULL, pts: along(e.pts, count[i]), closed: e.closed, scale: 0.46, delay: 0.62 * (i / edges.length) });
+    chains.push({ ids: route.slice(at, at + count[i]), kind: RUN.HULL, pts: along(e.pts, count[i]), closed: e.closed, scale: 0.46 });
     at += count[i];
   });
 
@@ -193,7 +202,7 @@ export function buildChart(w: MineWorld): Chart {
       const m = branches[b].length;
       const from = k * 3;
       const pts = m === 3 ? p.pts.slice(from, from + 4) : along(p.pts.slice(from, from + 4), Math.max(3, m));
-      chains.push({ ids: branches[b], kind: p.kind, pts, closed: p.closed, scale: p.scale, delay: 0.45 + 0.5 * hash(b + 3) });
+      chains.push({ ids: branches[b], kind: p.kind, pts, closed: p.closed, scale: p.scale });
     }
   }
 
@@ -208,7 +217,7 @@ export function buildChart(w: MineWorld): Chart {
   const joints = chains.reduce((a, q) => a + q.ids.length + 1, 0);
   const F = (n: number) => new Float64Array(joints * n);
   const out: Chart = {
-    runs: [], tubes: [], joints, rawP: F(3), rawQ: F(4), shipP: F(3), shipQ: F(4),
+    runs: [], tubes: [], joints, rawP: F(3), rawQ: F(4), shipP: F(3), shipQ: F(4), round: F(3), strand: F(2), along: new Float32Array(joints),
     quad: new Float32Array(joints * 8), section: new Float32Array(joints), frames: all, tilt, center, ship: { at: hub, basis, scale },
   };
   // The pillar hall is cut into wedges 21 m wide. The map draws the corridor we fly around the pillar instead.
@@ -218,10 +227,10 @@ export function buildChart(w: MineWorld): Chart {
   // The yard is a pit 45 m wide. In the ship it is a corridor like the others.
   const yard = 0.17;
   let j0 = 0;
-  for (const { ids, kind, pts, closed, scale: section, delay } of chains) {
+  for (const { ids, kind, pts, closed, scale: section } of chains) {
     const n = ids.length;
     const run = out.runs.length;
-    out.runs.push({ kind, joint: j0, n, delay });
+    out.runs.push({ kind, joint: j0, n });
     const first = mine.segs[ids[0]];
     out.rawP.set(all[first.id].pos, j0 * 3);
     out.rawQ.set(quatOf(all[first.id].basis), j0 * 4);
@@ -246,7 +255,7 @@ export function buildChart(w: MineWorld): Chart {
     for (let i = 0; i <= n; i++) {
       const p = pts[i];
       const prev = pts[i - 1] ?? (closed && pts.length > n ? p : p), next = pts[i + 1] ?? p;
-      const away: V3 = [p[0], p[1] + 0.1, 0];
+      const away: V3 = [p[0], p[1] - AXLE_Y, 0];
       let fwd = norm(sub(next, prev));
       if (!Number.isFinite(fwd[0]) || Math.hypot(...fwd) < 0.5) fwd = [0, 0, 1];
       let up = sub(away, mul(fwd, dot(away, fwd)));
@@ -258,7 +267,47 @@ export function buildChart(w: MineWorld): Chart {
       const pit = Math.max(...Array.from(out.quad.subarray((j0 + i) * 8, (j0 + i) * 8 + 8), Math.abs)) > 12;
       out.section[j0 + i] = pit ? yard : section;
     }
+    // The same points around the ship's long axis.
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      const p = pts[i];
+      let a = Math.atan2(p[1] - AXLE_Y, p[0]);
+      if (i) a -= Math.PI * 2 * Math.round((a - last) / (Math.PI * 2));
+      last = a;
+      out.round.set([a, Math.hypot(p[0], p[1] - AXLE_Y), p[2]], (j0 + i) * 3);
+      const s = mine.segs[ids[Math.min(i, n - 1)]];
+      out.along[j0 + i] = clamp(all[s.id] ? (kind === RUN.HULL ? route.indexOf(s.id) : route.findIndex((id) => mine.segs[id].side === ids[0])) / route.length : 0);
+    }
     j0 += n + 1;
   }
+  strands(out);
   return out;
+}
+
+/** Give every run its strand: side by side around the axis in the order of the hull edges they will become. */
+function strands(c: Chart): void {
+  const TAU = Math.PI * 2;
+  const mid = (r: Run, k: number): number => { let s = 0; for (let j = r.joint; j <= r.joint + r.n; j++) s += c.round[j * 3 + k]; return s / (r.n + 1); };
+  const wrap = (a: number): number => a - TAU * Math.floor(a / TAU);
+  for (const main of [true, false]) {
+    const runs = c.runs.filter((r) => (r.kind === RUN.HULL) === main).map((r) => ({ r, a: wrap(mid(r, 0)) })).sort((p, q) => p.a - q.a);
+    // Turn the even spacing so that, on average, nobody has far to go.
+    let x = 0, y = 0;
+    runs.forEach(({ a }, i) => { x += Math.cos(a - (i / runs.length) * TAU); y += Math.sin(a - (i / runs.length) * TAU); });
+    const turn = Math.atan2(y, x);
+    runs.forEach(({ r }, i) => {
+      const own = mid(r, 0);
+      let a = turn + ((i + (main ? 0 : 0.5)) / runs.length) * TAU;
+      a -= TAU * Math.round((a - own) / TAU);
+      const len: number[] = [0];
+      for (let j = r.joint; j < r.joint + r.n; j++) {
+        const p = j * 3;
+        len.push(len[len.length - 1] + Math.hypot(c.shipP[p + 3] - c.shipP[p], c.shipP[p + 4] - c.shipP[p + 1], c.shipP[p + 5] - c.shipP[p + 2]) / c.ship.scale);
+      }
+      const L = len[len.length - 1];
+      const way = c.round[(r.joint + r.n) * 3 + 2] >= c.round[r.joint * 3 + 2] ? 1 : -1;
+      const z = Math.min(Math.max(mid(r, 2), TAIL + L / 2), NOSE - L / 2);
+      for (let i = 0; i <= r.n; i++) c.strand.set([a, z + way * (len[i] - L / 2)], (r.joint + i) * 2);
+    });
+  }
 }
