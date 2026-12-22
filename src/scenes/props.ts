@@ -1,5 +1,6 @@
 import type { MeshLayer } from '../engine/meshlayer.ts';
 import { PROPS } from '../meshes/props.ts';
+import { registerMachines } from './descent/machines.ts';
 
 /** Loose structure that breaks away during the escape. */
 export const DEBRIS = [
@@ -8,4 +9,5 @@ export const DEBRIS = [
 
 export function registerProps(l: MeshLayer): void {
   for (const d of DEBRIS) l.add(d, PROPS[d].build(), 40);
+  registerMachines(l);
 }
