@@ -102,7 +102,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     },
   },
   { // Whip onto the second missile, round the back, past the engines
-    start: 110.98, blend: 0.26,
+    start: 111.0, blend: 0.44,
     at: (b) => {
       const m = missile(2, Math.max(110.05, Math.min(b, 112.5))), c = missile(2, Math.max(110.02, Math.min(b, 112.5) - 0.1));
       const ahead = missile(2, Math.min(b + 0.18, 112.5)).pos;
@@ -122,7 +122,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     },
   },
   { // Third missile, between the quads, straight at the hull
-    start: 114.0, blend: 0.3,
+    start: 114.0, blend: 0.4,
     at: (b) => {
       const m = missile(3, Math.max(113.55, b)), c = missile(3, Math.max(113.52, b - 0.09));
       return cam(behind(c, 5.8, 2.0), mix3(add(m.pos, mul(sub(missile(3, b + 0.2).pos, m.pos), 0.9)), [-3, 6, -12], 0.5 * smooth(114.05, 114.3, b) * (1 - smooth(115.1, 115.4, b))), 90, 0.1);

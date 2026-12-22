@@ -111,7 +111,7 @@ function hull(y: Yard): void {
     }, { kind: 'frame', k: 8 + j });
   }
   // A bulkhead behind the core, so its light only leaves to the front and through the gaps.
-  y.part(BONE.HULL, [0, 0, 8], ypr(0, 0), 7, (m) => m.loft([circle([0, 0, -0.8], 8.4, 16), circle([0, 0, 0.8], 8, 16)], DARK), { kind: 'frame', k: 20 });
+  y.part(BONE.HULL, [0, 0, 8], ypr(0, 0), 7, (m) => m.loft([circle([0, 0, -0.8], 8.4, 16), circle([0, 0, 0.8], 8, 16)], { ...DARK, albedo: 0.05 }), { kind: 'frame', k: 20 });
   y.skin(BONE.HULL, rings, 1.3, (r, i) => {
     if (i === 0) return r === 1 ? RUSTY : PALE;
     if (i === 1 || i === 7) return r === 2 ? DEEP : PALE;
@@ -359,13 +359,16 @@ function lens(y: Yard): void {
   // Two armored shutters in front of it.
   for (const [bone, s] of [[BONE.LID_T, 1], [BONE.LID_B, -1]] as const) {
     y.part(bone, [0, 0, 0], ypr(0, 0), 3, (m) => {
-      const n = 6;
-      const at = (i: number, q: number, z: number): V3 => {
-        const a = (i / n) * Math.PI;
-        return [Math.cos(a) * q, s * Math.sin(a) * q, z];
+      // A quarter of a shell around the ball. It rolls straight back into the collar.
+      const n = 8, rows = 4;
+      const at = (i: number, k: number, r: number): V3 => {
+        const az = ((i / n) * 2 - 1) * 1.5, el = (k / rows) * 1.42;
+        return [Math.sin(az) * Math.cos(el) * r, s * Math.sin(el) * r, -Math.cos(az) * Math.cos(el) * r];
       };
+      const face = (P: V3, Q: V3, R: V3, S: V3, a: Attr) => (s > 0 ? m.quad(P, Q, R, S, a) : m.quad(S, R, Q, P, a));
       for (let i = 0; i < n; i++) {
-        m.quad(at(i, 3.5, -2.2), at(i + 1, 3.5, -2.2), [at(i + 1, 3.5, 0)[0], 0, -3.6], [at(i, 3.5, 0)[0], 0, -3.6], { ...PALE, mat: MAT.STEEL, albedo: i % 2 ? 0.62 : 0.5 });
+        for (let k = 0; k < rows; k++) face(at(i, k, 3.5), at(i, k + 1, 3.5), at(i + 1, k + 1, 3.5), at(i + 1, k, 3.5), { ...PALE, mat: MAT.STEEL, albedo: k === 0 ? 0.7 : (i + k) % 2 ? 0.46 : 0.4 });
+        face(at(i, 0, 3.12), at(i, 0, 3.5), at(i + 1, 0, 3.5), at(i + 1, 0, 3.12), { ...PALE, mat: MAT.STEEL, albedo: 0.85 });
       }
     });
   }

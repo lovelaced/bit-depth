@@ -81,6 +81,7 @@ const LEAN = track([[106.4, 0], [106.85, 0.13], [107.02, -0.17], [107.8, 0], [10
 const ROLL = track([[106, 0], [107, 0.03], [111, 0.07], [112.9, -0.06], [113.02, -0.18], [113.8, -0.03], [115.5, 0], [115.58, 0.13], [116.4, 0], [120, 0], [124, -0.08], [127.45, -0.05], [127.56, 0.24], [128.3, 0.05], [130, -0.08], [132, 0.06], [133.9, 0],
   [134.15, -0.12], [138.2, -0.12], [138.5, 0.12], [140, 0.1], [146, 0.04], [148, 0], [150, 0], [151.5, 0.2]]);
 
+const LID_OPEN = -1.12;
 const lookBack = (dir: V3): Basis => lookAt([0, 0, 0], mul(dir, -1)); // meshes face -z
 
 /** Fills `out` with every bone's pose at world bar w. */
@@ -107,8 +108,8 @@ export function warshipBones(w: number, out: Pose[]): void {
   const eye = add(root.pos, xform(root.basis, LENS_AT));
   out[BONE.LENS] = { pos: eye, basis: lookBack(norm(sub(shipPos(w - 0.05), eye))) };
   const lids = lidsOpen(w);
-  out[BONE.LID_T] = on(root, add(LENS_AT, [0, lids * 1.7, lids * 0.5]), ypr(0, 1.08 * lids));
-  out[BONE.LID_B] = on(root, add(LENS_AT, [0, -lids * 1.7, lids * 0.5]), ypr(0, -1.08 * lids));
+  out[BONE.LID_T] = on(root, LENS_AT, ypr(0, LID_OPEN * lids));
+  out[BONE.LID_B] = on(root, LENS_AT, ypr(0, -LID_OPEN * lids));
   // Wings flex, claws reach.
   const sway = noise1(w * 0.8, 24) * 0.03;
   const wl = on(root, SHOULDER_L, ypr(0, 0, -0.1 * reach + sway));

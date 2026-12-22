@@ -61,9 +61,10 @@ fn lensTex(uv: vec2f, power: f32) -> vec4f { // brightness, glow, ramp, -
   if (distance(uv, vec2f(-0.30, 0.34)) < 0.13) { return vec4f(2.4, 0.4, f32(WHITE), 0.0); } // a window's worth of reflection
   if (r < pupil) { return vec4f(select(0.0, 1.8, r < 0.07) * power, 0.0, f32(TRIM), 0.0); }
   let fib = 0.55 + 0.45 * step(0.45, noise3(vec3f(cos(a) * 9.0, sin(a) * 9.0, r * 2.0)));
-  if (r < 0.72) { let k = 1.0 - smoothstep(pupil, 0.75, r); return vec4f((0.5 + 1.7 * k) * fib * power, (0.2 + 0.6 * k) * power, select(f32(TRIM), f32(SODIUM), r < mix(pupil, 0.72, 0.45)), 0.0); }
-  let tick = fract(a / TAU * 24.0 + A.misc.x * 0.5) < 0.5;
-  if (r < 0.82) { return vec4f(select(0.05, 0.9, tick) * power, 0.1, f32(HAZARD), 0.0); }
+  if (r < pupil + 0.045) { return vec4f(1.5 * power, 0.8 * power, f32(WHITE), 0.0); } // a hot edge to the pupil
+  if (r < 0.74) { let k = 1.0 - smoothstep(pupil, 0.78, r); return vec4f((0.16 + 0.75 * k * k) * fib * power, (0.10 + 0.30 * k) * power, select(f32(TRIM), f32(SODIUM), r < mix(pupil, 0.74, 0.30)), 0.0); }
+  if (r < 0.78) { return vec4f(0.03, 0.0, f32(STEEL), 0.0); }
+  let mark = fract(a / TAU * 4.0 + A.misc.x * 0.25) < 0.045; if (r < 0.90 && mark) { return vec4f(1.2 * power, 0.3, f32(HAZARD), 0.0); }
   return vec4f(0.10, 0.0, f32(STEEL), 0.0);
 }
 

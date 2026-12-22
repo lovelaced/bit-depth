@@ -68,17 +68,17 @@ fn ball(r: vec4f) -> vec3f { let z = r.x * 2.0 - 1.0; let a = r.y * TAU; return 
       let side = sq * cos(a) + sr * sin(a); let facet = 0.72 + 0.28 * cos(floor(a / TAU * 5.0) / 5.0 * TAU * 2.0 + h.w * 9.0); let wide = (0.34 + 0.85 * h.w * h.z) * (1.0 - t) * facet * (0.7 + 0.6 * hash1u(j * 17u + u32(q)));
       p = A.boom.xyz + out * (2.5 + L * t) * grow + side * wide * grow + curl(out * 2.0 + t * 0.7) * 0.9 * t; n = normalize(side + out * 0.25);
       let lit = max(dot(n, normalize(vec3f(-0.35, 0.8, -0.5))), 0.0); let rim = 1.0 - abs(dot(n, normalize(F.camPos - p)));
-      ramp = select(ringRamp(t * L * 0.23 + 0.7 * h.w), WHITE, t * L < 1.6 + r.w); emit = 0.06 + 2.2 * exp(-t * L * 0.5) + 0.5 * lit + 0.9 * rim * rim * rim; size = 0.27;
+      ramp = select(ringRamp(t * L * 0.23 + 0.7 * h.w), WHITE, t * L < 1.6 + r.w); emit = 0.06 + 2.2 * exp(-t * L * 0.5) + 0.5 * lit + 0.9 * rim * rim * rim; size = 0.33;
     } else if (part < 11u) { // the middle: still burning
       let m = noise3(out * 3.1 + 7.0); let m2 = noise3(out * 7.0); let R = (4.2 + 3.2 * m) * grow; p = A.boom.xyz + out * R; n = out; ramp = select(select(TRIM, SODIUM, m2 > 0.42), WHITE, m2 + m > 1.12); emit = 0.3 + 2.4 * pow(m2, 2.0) * (0.5 + m); size = 0.42;
     } else if (part < 14u) { // the shock: a thin disc of glitter, sharp at its outer edge
       let a = r.x * TAU; let fan = noise3(vec3f(cos(a) * 9.0, sin(a) * 9.0, 2.0)); let y = pow(r.y, 0.35); if (r.w > pow(fan, 3.0) * 1.6 + 0.05 && y < 0.95) { none(slotI); return; }
-      out = sx * cos(a) + sy * sin(a); let R = mix(9.0, 33.0 + 4.0 * fan, y) * grow; p = A.boom.xyz + out * R + ax * ((r.z - 0.5) * 0.3 + 1.2 * sin(a * 3.0) * y); n = select(-ax, ax, r.w > 0.5); ramp = select(ringRamp(length(out * R) * 0.34), WHITE, y > 0.975); emit = 0.25 + 0.9 * pow(y, 8.0); size = 0.13 + 0.10 * y;
+      out = sx * cos(a) + sy * sin(a); let R = mix(9.0, 33.0 + 4.0 * fan, y) * grow; p = A.boom.xyz + out * R + ax * ((r.z - 0.5) * 0.3 + 1.2 * sin(a * 3.0) * y); n = select(-ax, ax, r.w > 0.5); ramp = select(ringRamp(length(out * R) * 0.34), WHITE, y > 0.975); emit = 0.25 + 0.9 * pow(y, 8.0); size = 0.17 + 0.13 * y;
     } else { // shards, tumbling
       let j = u32(r.x * 210.0); let h = vec4f(hash1u(j * 5u + 570u), hash1u(j * 5u + 571u), hash1u(j * 5u + 572u), hash1u(j * 5u + 573u)); out = ball(h); let e0 = ball(h.zwxy); let e1 = normalize(cross(e0, out + 0.01)); let nn = cross(e0, normalize(cross(e1, e0)));
       let far = mix(11.0, 40.0, h.z) * grow; let big = 0.5 + 1.7 * h.w * h.w; var u = r.yz; if (u.x + u.y > 1.0) { u = 1.0 - u; } let edge = min(min(u.x, u.y), 1.0 - u.x - u.y);
       p = A.boom.xyz + out * far + (e0 * (u.x - 0.33) * 2.6 + e1 * (u.y - 0.33)) * big; n = nn; if (dot(n, F.camPos - p) < 0.0) { n = -n; }
-      let shine = pow(max(dot(reflect(normalize(p - F.camPos), n), normalize(vec3f(-0.3, 0.8, -0.5))), 0.0), 6.0); ramp = select(ringRamp(far * 0.34), WHITE, shine > 0.6); emit = 0.10 + 0.8 * step(edge, 0.05) + 1.6 * shine + 0.25 * max(n.y, 0.0); size = 0.17;
+      let shine = pow(max(dot(reflect(normalize(p - F.camPos), n), normalize(vec3f(-0.3, 0.8, -0.5))), 0.0), 6.0); ramp = select(ringRamp(far * 0.34), WHITE, shine > 0.6); emit = 0.10 + 0.8 * step(edge, 0.05) + 1.6 * shine + 0.25 * max(n.y, 0.0); size = 0.22;
     }
     // When time comes back it is torn apart, and gone in a moment.
     p += (out * 1.5 + (r.zwx - 0.5) * 0.5) * late * 66.0; let ql = length(p); if (ql > 92.0) { p *= 92.0 / ql; }

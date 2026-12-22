@@ -357,6 +357,8 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
 
   /** When the swarm has work to do, in song bars. */
   const swarming = (b: number): boolean => !arenaDebug.noSwarm && ((b >= 104 && b < 108) || (b >= 115.85 && b < 121.1) || (b >= 131.85 && b < 141) || (b >= 142 && b < 143.05) || (b >= 150 && b < 152));
+  /** Rows of 256 workgroups to run. The great burst fills the frame at close range, so it makes do with fewer. */
+  const rows = (b: number): number => Math.ceil((count / 65536) * (b >= 134 && b < 141 ? 0.5 : 1));
   const main: Layer = {
     prepare(enc, f) {
       const w = worldBar(f.bar);
@@ -376,8 +378,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         pass.setPipeline(pSwarm);
         pass.setBindGroup(0, _shared.group);
         pass.setBindGroup(1, gSwarm.group);
-        const groups = count / 256;
-        pass.dispatchWorkgroups(256, groups / 256);
+        pass.dispatchWorkgroups(256, rows(f.bar));
         pass.end();
       }
     },
@@ -395,7 +396,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       if (swarming(b)) {
         pass.setPipeline(pSparks);
         pass.setBindGroup(1, gSparks.group);
-        pass.draw(4, count);
+        pass.draw(4, rows(b) * 65536);
       }
       pass.setPipeline(pWalls);
       pass.setBindGroup(1, gWalls.group);
