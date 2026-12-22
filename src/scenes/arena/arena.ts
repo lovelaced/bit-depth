@@ -264,7 +264,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     if (outside) {
       const thrust = b > 150 ? 1.6 : b > 140 && b < 148 ? 0.35 : 0.8 + 0.3 * noise1(b * 9, 2);
       props.push('ship', { pos: s.pos, basis: s.basis, damage: shipDamage(w), emit: 1 });
-      for (const e of SHIP.engines) props.push('plume', { pos: add(s.pos, xform(s.basis, e)), basis: s.basis, scale: [0.62, 0.62, 2.2 * thrust], emit: 1.4 });
+      for (const e of SHIP.engines) props.push('plume', { pos: add(s.pos, xform(s.basis, e)), basis: s.basis, scale: [0.42, 0.42, 2.2 * thrust], emit: 1.4 });
       if (portal && b > portal.open + 0.3) { // the same ship, if it can be seen through the hole
         const g = throughPortal(portal, s);
         const n = portal.a.basis.f;
@@ -274,7 +274,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         const q = (o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) / along;
         if (q > 0 && q < 1 && Math.hypot(...sub(mul(v, q), o)) < portal.radius * 0.97) {
           props.push('ship', { ...g, damage: shipDamage(w), emit: 1 });
-          for (const e of SHIP.engines) props.push('plume', { pos: add(g.pos, xform(g.basis, e)), basis: g.basis, scale: [0.62, 0.62, 2.2 * thrust], emit: 1.4 });
+          for (const e of SHIP.engines) props.push('plume', { pos: add(g.pos, xform(g.basis, e)), basis: g.basis, scale: [0.42, 0.42, 2.2 * thrust], emit: 1.4 });
         }
       }
     }
