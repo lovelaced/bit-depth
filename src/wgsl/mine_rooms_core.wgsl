@@ -14,8 +14,9 @@ const K_GATE = 49u; const K_ICICLE = 50u; const K_PILASTER = 51u; const K_GUARD 
 
 // ---- The hall. A quarter turn is a wedge between two diagonal cuts, so every wall is one plane ----
 const RING_R = 11.936621; const PILLAR_HALF = 4.0; const HALL_HALF = 19.0;
-const WATER_Y = -2.0; const HALL_TOP = 6.5; const HOME_TOP = 4.8; const HOME_LOW = -4.6;
-const BOARD_Y = 3.55; // center of the lit sign on the pillar
+const WATER_Y = -1.45; const HALL_TOP = 6.5; const HOME_TOP = 4.8; const HOME_LOW = -4.6;
+const LAMP_U = 17.8; const LAMP_Y = 2.7;
+const BOARD_Y = 2.45; // center of the lit sign on the pillar
 
 /** x: distance from the pillar's axis toward the outer wall, y: height, z: along the wall, forward positive. */
 fn wedge(p: vec3f) -> vec3f { let a = p.x - RING_R; return vec3f((p.z - a) * 0.70710678, p.y, (a + p.z) * 0.70710678); }
@@ -66,15 +67,16 @@ fn ringMap(si: u32, p: vec3f) -> Surf {
     let co = max(out - 0.4 + (q.y - low) * 0.5, q.y - low - 0.7) * 0.88; if (co < r.d) { r.d = co; r.kind = K_LOW; r.wall = 3u; }
   }
   if (room == 1u) { let k = icicles(q, top); if (k < r.d) { r.d = k; r.kind = K_ICICLE; } }
-  if (room != 2u) {
-    let k = box3(wedgeDir(p - (*S).lampA.xyz), vec3f(0.22, 0.42, 0.95)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_RLAMP; r.wall = 0u; }
+  if (room != 2u) { // a lamp on every pilaster; only one per quarter is a real light, the rest are painted
+    let c = (round(q.z / 9.5 - 0.5) + 0.5) * 9.5;
+    let k = box3(vec3f(q.x - LAMP_U, q.y - LAMP_Y, q.z - c), vec3f(0.22, 0.36, 0.95)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_RLAMP; r.wall = 0u; }
   }
   // Gates between rooms, and the wall with the opening we come in through.
   if ((fl & (F_GATE_IN | F_GATE_OUT)) != 0u) {
     var d = 1e9; var rad = 0.0;
     if ((fl & F_GATE_IN) != 0u) { d = d0; rad = RING_R - p.x; }
     if ((fl & F_GATE_OUT) != 0u && d1 < d) { d = d1; rad = RING_R - dot(p - (*S).xp, (*S).xr); }
-    let hd = min(min(rad - 6.7, 21.5 - rad), min(q.y + 1.55, 4.15 - q.y));
+    let hd = min(min(rad - 6.7, 21.5 - rad), min(q.y + 1.15, 4.15 - q.y));
     let k = max(d - 0.55, hd); if (k < r.d) { r.d = k; r.kind = K_GATE; }
   }
   if ((fl & F_HALL_DOOR) != 0u) {
@@ -105,8 +107,7 @@ fn galPos(si: u32, p: vec3f, t: f32) -> Gal {
 fn galleryMap(si: u32, p: vec3f, t: f32, d0: f32, d1: f32, r: Surf) -> Surf {
   let k = galPos(si, p, t); if (k.g < -2.5) { return r; }
   let len = segs[si].len; let z = t * len; var o = r;
-  let bar = abs(z - len * 0.5) - 0.11; // one mullion in the middle
-  let win = min(min(min(z - WIN_END, len - WIN_END - z), min(k.v - WIN_LOW, WIN_HIGH - k.v)), bar);
+  let win = min(min(z - WIN_END, len - WIN_END - z), min(k.v - WIN_LOW, WIN_HIGH - k.v));
   let open = min(win, k.g + 0.3);
   if (open > o.d) { o = Surf(open, K_GAL_RIM, 0u, win, t); }
   let rib = max(abs(fract(z / len * 3.0) - 0.5) * len / 3.0 - 0.3, GAL_FAR - k.g - 0.9);
@@ -114,7 +115,7 @@ fn galleryMap(si: u32, p: vec3f, t: f32, d0: f32, d1: f32, r: Surf) -> Surf {
   let inside = min(shell, max(rib, -10.0)) * 0.76;
   if (inside > o.d) { o = Surf(inside, K_GAL_WALL, select(0u, 1u, rib < shell), 0.0, t); }
   // The rim stands proud of the wall on our side.
-  if (k.g < 0.1) { let rim = max(abs(win - 0.0) - 0.16, -k.g - 0.13); if (rim < o.d && bar > -0.4) { o = Surf(rim, K_GAL_RIM, 1u, win, t); } }
+  if (k.g < 0.1) { let rim = max(abs(win - 0.0) - 0.16, -k.g - 0.13); if (rim < o.d) { o = Surf(rim, K_GAL_RIM, 1u, win, t); } }
   return o;
 }
 
@@ -126,9 +127,8 @@ fn roomHaze(a: ptr<function, Lit>, si: u32, o: vec3f, rd: vec3f, t0: f32, t1: f3
     let p0 = o + rd * t0; let p1 = o + rd * t1; let len = (*S).len;
     let g0 = galPos(si, p0, clamp(p0.z / len, 0.0, 1.0)); let g1 = galPos(si, p1, clamp(p1.z / len, 0.0, 1.0));
     let x = clamp((g1.g - GAL_NEAR) / max(g1.g - g0.g, 1e-3), 0.0, 1.0); if (g1.g <= GAL_NEAR) { return; }
-    let far = smoothstep(4.0, GAL_FAR, g1.g); let v = g1.v - 3.6;
-    let glow = exp(-v * v * 0.045);
-    litAdd(a, F.user[0].w * L * x * (0.004 + 0.045 * far * glow) * unit, SODIUM, 1.0);
+    let far = smoothstep(3.0, GAL_FAR, g1.g); let v = g1.v - 2.0;
+    litAdd(a, F.user[0].w * (min(L * x, 9.0) * 0.004 + far * far * (0.10 + 0.20 * exp(-v * v * 0.03))) * unit, SODIUM, 1.0);
     return;
   }
   let room = roomOf(fl); let m = o + rd * mix(t0, t1, 0.5);

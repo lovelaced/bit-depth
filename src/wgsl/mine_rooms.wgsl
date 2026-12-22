@@ -9,6 +9,8 @@ fn roomPalette(si: u32) -> u32 {
   if ((fl & F_RING) != 0u && f32(roomOf(fl)) != F.user[0].x) { return FLAG_ALT; }
   return 0u;
 }
+/** The pillar takes light but not its color, so its yellow is the same yellow in every room. */
+fn keepsColor(kind: u32) -> bool { return kind == K_PILLAR || kind == K_GUARD || kind == K_BOARD; }
 /** Like material(), for any texture layer with any ramps. uv in tiles of 8 m. */
 fn layerMat(layer: u32, ramp: u32, ramp2: u32, gloss: f32, uv: vec2f, foot: f32) -> Mat {
   let L = i32(layer); let size = 128.0;
@@ -29,16 +31,16 @@ fn caustic(p: vec2f, t: f32) -> f32 {
     i = q + vec2f(cos(k - i.x) + sin(k + i.y), sin(k - i.y) + cos(k + i.x));
     c += 1.0 / length(vec2f(q.x / (sin(i.x + k) * 200.0), q.y / (cos(i.y + k) * 200.0)));
   }
-  let v = 1.17 - pow(c / 4.0, 1.4); return saturate(pow(abs(v), 8.0));
+  let v = 1.17 - pow(c / 4.0, 1.4); return smoothstep(0.10, 0.85, pow(abs(v), 9.0));
 }
 fn grid(x: vec2f, n: f32) -> vec2f { return (floor(x * n) + 0.5) / n; }
 
 /** The painted face of the pillar. x runs left to right as you read it, y up. */
 fn pillarFace(x: f32, y: f32, foot: f32) -> Mat {
   var m = layerMat(M_RIVETED_STEEL, STEEL, RUST, 0.45, vec2f(x, -y) / 8.0, foot);
-  let q = grid(vec2f(x, y - 0.35), 16.0); let a = abs(q);
+  let q = grid(vec2f(x, y + 0.22), 16.0) / 0.76; let a = abs(q);
   if (a.x < 2.35 && a.y < 2.3) { // yellow panel, black number
-    let chip = hash21(floor(q * 16.0)); let wear = noise3(vec3f(q * 1.9, 3.0));
+    let chip = hash21(floor(q * 12.16)); let wear = noise3(vec3f(q * 1.9, 3.0));
     var tone = 0.62 * (0.75 + 0.6 * m.albedo); var ramp = HAZARD;
     let leg = q.x - (0.52 + (q.y - 0.75) * 0.52); // the slanted stroke
     var ink = (a.x < 1.55 && q.y > 0.75 && q.y < 1.75) || (q.y <= 0.75 && q.y > -1.8 && leg > -0.52 && leg < 0.62);
@@ -162,14 +164,17 @@ fn roomSurface(h: Hit, n: vec3f, foot: f32, facing: f32) -> RoomSurf {
     var d = 1e9; var rad = 0.0;
     if ((fl & (F_GATE_IN | F_HALL_DOOR)) != 0u) { d = p.z; rad = RING_R - p.x; }
     let d1 = dot((*S).xp - p, (*S).xf); if ((fl & F_GATE_OUT) != 0u && d1 < d) { d = d1; rad = RING_R - dot(p - (*S).xp, (*S).xr); }
-    let hd = min(min(rad - 6.7, 21.5 - rad), min(q.y + 1.55, 4.15 - q.y));
+    let hd = min(min(rad - 6.7, 21.5 - rad), min(q.y + 1.15, 4.15 - q.y));
     if (d > 0.5 && hd > -1.05) { let y = stripes(grid(vec2f(rad + q.y, 0.0), 16.0).x, f8); o.m.albedo = select(0.03, 0.8 * (0.7 + o.m.albedo), y); o.m.ramp = select(STEEL, HAZARD, y); o.m.mask = 0.0; }
-    if (d < 0.5 && abs(d - 0.28) < 0.09) { o.m = flatMat(0.5, WHITE, 0.5, vec2f(0.0)); o.emit = 1.6; }
+    if ((fl & F_GATE_OUT) != 0u && d < 0.5 && abs(d - 0.28) < 0.05) { o.m = flatMat(0.5, WHITE, 0.5, vec2f(0.0)); o.emit = 0.75; }
     return o;
   }
   if (kind == K_RLAMP) {
     o.m = flatMat(0.3, STEEL, 0.4, floor(vec2f(q.z, q.y) * 16.0));
-    if (nw.x < -0.6) { let l = wedgeDir(p - (*S).lampA.xyz); o.m.ramp = (*S).lampRamp.x; o.m.ramp2 = o.m.ramp; o.emit = select(0.5, 3.0, fract(l.z * 3.0 + 0.5) > 0.16 && abs(l.y) < 0.36) * dyn[si].y; }
+    if (nw.x < -0.6) {
+      let l = vec2f(q.z - (round(q.z / 9.5 - 0.5) + 0.5) * 9.5, q.y - LAMP_Y);
+      o.m.ramp = (*S).lampRamp.x; o.m.ramp2 = o.m.ramp; o.emit = select(0.5, 2.6, fract(l.x * 3.0 + 0.5) > 0.16 && abs(l.y) < 0.30) * dyn[si].y;
+    }
     return o;
   }
 
@@ -183,9 +188,14 @@ fn roomSurface(h: Hit, n: vec3f, foot: f32, facing: f32) -> RoomSurf {
       if (rise < edge) { o.m.albedo *= 0.45; if (hash21(o.m.texel) < 0.55 * (1.0 - rise / edge) + 0.12) { o.m.ramp = ACID; o.m.mask = 0.0; o.m.albedo += 0.10; } }
     }
     let g = grid(vec2f(q.z + quarter * 38.0, select(q.y, q.x, abs(nw.y) > 0.6)), 8.0);
-    let c = caustic(g * 0.62, F.user[1].x * 0.9) * smoothstep(0.7, 0.2, foot);
-    let lift = exp(-max(rise - 0.4, 0.0) * 0.20);
-    if (c > 0.10) { o.m.mask = 1.0; o.m.ramp2 = VEIN_B; o.emit = c * lift * 0.62; }
+    let c = caustic(g * 0.8, F.user[1].x * 0.8) * smoothstep(0.7, 0.2, foot);
+    let lift = exp(-max(rise - 0.4, 0.0) * 0.26);
+    if (c * lift > 0.12) { o.m.mask = 1.0; o.m.ramp2 = VEIN_B; o.emit = c * lift * 0.55; }
+    if (kind == K_OUTER || kind == K_PILASTER) { // the pool of light under each lamp
+      let l = vec2f(q.z - (round(q.z / 9.5 - 0.5) + 0.5) * 9.5, q.y - LAMP_Y + 0.9); let k = exp(-l.x * l.x * 0.16 - l.y * l.y * 0.13);
+      o.emit = max(o.emit, 0.55 * k * o.m.albedo); if (k > 0.45 && o.m.mask < 0.5) { o.m.ramp = select(o.m.ramp, ACID, hash21(o.m.texel) < (k - 0.45) * 1.6); }
+    }
+    if (rise < 0.14 && kind != K_HIGH) { o.m.mask = 0.0; o.m.ramp = VEIN_B; o.emit = 0.22; } // the water's edge
     return o;
   }
   if (room == 1u) { // frozen: shards on the walls, spikes above, snow on every ledge
@@ -252,7 +262,9 @@ fn poolAt(h: Hit) -> Pool {
   o.mirror = select(0.10 + 0.55 * fr, 0.30 + 0.70 * fr, room == 0u);
   if (room == 0u) { // light under the surface
     let g = grid(vec2f(k.z + quarter * 38.0, k.x), 6.0);
-    o.body = 0.030 + 0.24 * caustic(g * 0.5 + 3.0, F.user[1].x * 0.7) * calmly * (1.0 - fr);
+    let l = k.z - (round(k.z / 9.5 - 0.5) + 0.5) * 9.5; // drowned lamps at the foot of the walls
+    let deep = exp(-pow(HALL_HALF - k.x, 2.0) * 0.045 - l * l * 0.05) * 0.26;
+    o.body = 0.016 + deep * (0.65 + 0.35 * step(0.5, hash21(floor(k.xz * 4.0) + floor(F.user[1].x * 3.0)))) + 0.17 * caustic(g * 0.5 + 3.0, F.user[1].x * 0.7) * calmly * (1.0 - fr);
   }
   return o;
 }
@@ -261,7 +273,7 @@ fn poolShade(o: Pool, seen: Shade, T: f32) -> Shade {
   s.l.lum *= o.mirror * fade; s.l.tintLum *= o.mirror * fade; s.emit *= o.mirror * fade;
   s.n = o.h.M * vec3f(0.0, 1.0, 0.0); s.id = 0.95; s.line = 0.0;
   if (room == 0u) {
-    if (o.body > s.l.lum + s.emit) { s.ramp = select(VEIN_B, ACID, o.body < 0.06); s.l.tintLum = 0.0; }
+    if (o.body > s.l.lum + s.emit) { s.ramp = select(VEIN_B, COLD, o.body < 0.05); s.l.tintLum = 0.0; }
     s.l.lum += o.body; return s;
   }
   // Clear ice: the shards of the lake bed under the reflection.

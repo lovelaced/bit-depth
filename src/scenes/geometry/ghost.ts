@@ -12,18 +12,18 @@ import { poseInSeg } from '../../world/mine.ts';
 import type { MineWorld } from '../../world/route.ts';
 import { ORIGIN } from '../../world/route.ts';
 import { distanceAtBar } from '../../world/speed.ts';
-import { add, clamp, invB, mulB, noise1, sub, xform, xformInv } from '../util.ts';
+import { add, invB, mul, mulB, noise1, sub, xform, xformInv } from '../util.ts';
 import type { Basis, V3 } from '../util.ts';
 
 /** Where it flies: meters to our left, meters ahead, meters above our own line. */
-export const BESIDE = { left: 10.6, ahead: 9.5, up: -1.6 } as const;
+export const BESIDE = { left: 9.6, ahead: 11.5, up: -3.0, scale: 1.25 } as const;
 
 /** Our ship with nothing on it that reflects: only its own lamps show. */
 function silhouette(): MeshData {
   const m = buildShip();
   const b = new Uint8Array(m.vertices.slice(0));
   for (let i = 0; i < m.count; i++) {
-    b[i * VERTEX_STRIDE + 28] = Math.round(b[i * VERTEX_STRIDE + 28] * 0.10); // albedo
+    b[i * VERTEX_STRIDE + 28] = Math.round(b[i * VERTEX_STRIDE + 28] * 0.05); // albedo
     b[i * VERTEX_STRIDE + 29] = Math.round(b[i * VERTEX_STRIDE + 29] * 0.25); // gloss
   }
   return { vertices: b.buffer, count: m.count };
@@ -55,10 +55,10 @@ export function besidePose(w: MineWorld, bar: number, now: Flight, calm: boolean
 }
 
 export function drawGhost(l: MeshLayer, s: FrameState, p: { pos: V3; basis: Basis }, t: number, snare: number): void {
-  l.push('ghost', { pos: p.pos, basis: p.basis, emit: 1.15, id: 0.4 });
+  l.push('ghost', { pos: p.pos, basis: p.basis, scale: BESIDE.scale, emit: 1.15, id: 0.4 });
   const flick = 0.92 + 0.12 * noise1(t * 23, 77);
   SHIP.engines.forEach((e, i) => {
-    const at = add(p.pos, xform(p.basis, e));
+    const at = add(p.pos, xform(p.basis, mul(e, BESIDE.scale)));
     l.push('ghost_plume', { pos: at, basis: p.basis, scale: [0.5, 0.5, (2.3 + 0.9 * snare) * flick], emit: 1.5, seed: i * 3.7 });
     s.lights.push({ pos: add(at, xform(p.basis, [0, 0, -1.2])), range: 14, lum: 3.2 * flick, ramp: RAMP.COLD });
   });
@@ -66,5 +66,4 @@ export function drawGhost(l: MeshLayer, s: FrameState, p: { pos: V3; basis: Basi
   s.lights.push({ pos: add(p.pos, xform(b, SHIP.headlight)), range: 60, lum: 26, ramp: RAMP.WHITE, dir: b.f, cosOuter: 0.90, cosInner: 0.985 });
   s.lights.push({ pos: add(p.pos, xform(b, [-3.4, 0.4, -1.5])), range: 9, lum: 1.6, ramp: RAMP.TRIM });
   s.lights.push({ pos: add(p.pos, xform(b, [3.4, 0.4, -1.5])), range: 9, lum: 1.6, ramp: RAMP.ACID });
-  void clamp;
 }

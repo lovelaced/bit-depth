@@ -56,7 +56,7 @@ export interface Flight {
 
 // ---- Scene 4, bars 71-91 -------------------------------------------------------------------------
 /** How far the nose points into the pillar while circling it, in radians, on top of the usual look-ahead. */
-const circleSlip = (bar: number): number => 0.62 * smoother(79.75, 81.1, bar) * (1 - smoother(86.7, 88, bar));
+const circleSlip = (bar: number): number => 0.72 * smoother(79.2, 81, bar) * (1 - 0.42 * smoother(86.7, 88.4, bar));
 /** 1 while circling. A long steady turn needs far less bank than a corner. */
 const circling = (bar: number): number => smooth(79.2, 80.6, bar);
 /** The twist rolls by whole segments. Averaging the up vector over 14 m eases it in and out. */
@@ -106,7 +106,7 @@ export function flightAt(w: MineWorld, bar: number, calm = false): Flight {
   const [bankBend] = bend(w, route, s + sign * 4, Math.max(8, speed * 0.42));
   const bank = clamp(bankBend * dir * speed * 0.28, -0.75, 0.75) * (calm ? 0.5 : 1) * (out ? 1 : 1 - 0.62 * circling(bar));
   const wobble = (noise1(T * 0.9, 3) * 0.02 + noise1(T * 2.3, 4) * 0.008) * (calm ? 0.4 : 1);
-  if (!out && bar > 79.7) basis = mulB(basis, ypr(circleSlip(bar), 0));
+  if (!out && bar > 79.2) basis = mulB(basis, ypr(circleSlip(bar), 0));
   basis = mulB(basis, ypr(noise1(T * 0.7, 5) * 0.012, noise1(T * 0.8, 6) * 0.01, bank + wobble));
   return { ship: { seg: c.seg, pos, basis }, i: c.i, route, s, speed, reverse: out };
 }

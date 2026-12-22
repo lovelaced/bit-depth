@@ -18,7 +18,7 @@ export const HALL = {
   /** Half the width of the pillar and of the room. */
   PILLAR: 4,
   ROOM: 19,
-  WATER: -2,
+  WATER: -1.45,
   TOP: 6.5,
   /** The upside-down room: its floor overhead and its ceiling below. */
   HOME_TOP: 4.8,
@@ -60,9 +60,9 @@ const style: Style = {
 };
 /** Lamps of each room: distance from the pillar, position along the wall, height, brightness, ramp. */
 const LAMPS: Record<number, [number, number, number, number, number][]> = {
-  [ROOM.FLOODED]: [[17.6, -4.75, 3.4, 15, RAMP.ACID], [9.6, 1.5, 5.7, 9, RAMP.COLD]],
+  [ROOM.FLOODED]: [[16.6, -4.75, 2.7, 15, RAMP.ACID], [9.6, 1.5, 5.7, 9, RAMP.COLD]],
   [ROOM.FROZEN]: [[14, -5, 5.2, 34, RAMP.COLD], [9.5, 3, 5.6, 16, RAMP.WHITE]],
-  [ROOM.HOME]: [[15.5, -4, 1.2, 17, RAMP.SODIUM], [8.6, 2.5, -2.6, 11, RAMP.SODIUM]],
+  [ROOM.HOME]: [[15.5, -4, 1.2, 12, RAMP.SODIUM], [9.4, 2.5, -2.6, 4.5, RAMP.SODIUM]],
 };
 
 /** Append the hall to the end of the twist and return its segments in flying order. */

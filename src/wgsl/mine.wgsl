@@ -297,7 +297,7 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u, @location(2) nrm: 
   }
   if (!h.ok) { return FO(vec4f(0.0, 0.0, 0.0, 320.0), vec4u(0u, 0u, 0u, 0u), vec4f(0.5, 0.5, 0.0, 0.0), deviceDepth(320.0)); }
   var s = shade(h);
-  if (h.s.kind >= K_NEON) { s.flags |= roomPalette(h.seg); }
+  if (h.s.kind >= K_NEON) { s.flags |= roomPalette(h.seg); if (keepsColor(h.s.kind)) { s.l.tintLum *= 0.12; } }
   if (pool.on) { s = poolShade(pool, s, h.T); h.T = pool.h.T; }
   var b = s.l.lum + s.emit;
   if ((F.flags & STRIP_LIGHT) != 0u) { b = 0.32; }
