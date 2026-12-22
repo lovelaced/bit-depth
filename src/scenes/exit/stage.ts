@@ -59,8 +59,10 @@ export interface Sign {
   width: number; // m
   turn: number; // degrees turned from the camera toward the sun
   lean: number; // degrees, face tipped down toward the planet
-  /** Side the letters arrive from: 1 right, -1 left. They leave the other way. */
+  /** Side the letters arrive from: 1 right, -1 left. */
   side: 1 | -1;
+  /** Where they go afterward, m in the sign's frame. Negative z is toward the viewer. */
+  exit: V3;
 }
 export const signPose = (s: Sign): { pos: V3; basis: Basis } => {
   const pos = add(localCam(((s.from + s.to) / 2) * BAR), mul(dirOf(s.yaw, s.pitch), s.dist));
@@ -77,11 +79,11 @@ export function letterDrift(s: Sign, seed: number, order0: number, t: number): {
   const b = t / BAR;
   const h = (k: number) => noise1(seed * 7.77 + k * 3.31 + 0.5, k + 40);
   const inn = 1 - smoother(s.from - 1.0 + 0.25 * order - 0.25, s.from - 0.25 + 0.25 * order, b);
-  const out = smoother(s.to + 0.26 * order, s.to + 1.0 + 0.26 * order, b);
+  const out = smoother(s.to + 0.2 * order0, s.to + 0.85 + 0.2 * order0, b);
   const live = (b - (s.from + s.to) / 2) * 0.5; // never quite still
-  const x = s.side * (inn * (s.width * 0.5 + 34) - out * (s.width * 0.9 + 40));
-  const y = inn * (17 + h(1) * 9) + out * (10 + h(2) * 9);
-  const z = inn * (h(3) * 10 + 8) - out * (12 + h(4) * 8);
+  const x = s.side * inn * (s.width * 0.5 + 34) + out * s.exit[0] * (1 + 0.35 * h(2));
+  const y = inn * (17 + h(1) * 9) + out * s.exit[1] * (1 + 0.3 * h(13));
+  const z = inn * (h(3) * 10 + 8) + out * s.exit[2] * (1 + 0.35 * h(4));
   const yaw = -inn * (2.4 + h(5)) + out * (2.0 + h(6)) + live * 0.035 + 0.02 * h(10);
   const pitch = inn * h(7) * 2.6 + out * h(8) * 2.4 + live * 0.02 * h(11);
   return { away: inn >= 1 || out >= 1, offset: [x, y + 0.05 * Math.sin(live * 2 + seed), z], spin: ypr(yaw, pitch, (inn + out) * h(9) * 1.2 + live * 0.012 * h(12)) };
@@ -101,13 +103,13 @@ export function writePuffs(out: Float32Array, t: number): void {
     if (k < 4 || age < 0) continue;
     const p = shipAt(born);
     const from = add(p.pos, xform(p.basis, [-1.78, 0.1, -1.9]));
-    const vel = add(mul(p.basis.f, -1.1), [noise1(k * 1.7, 11) * 0.35, 0.15 + noise1(k * 2.3, 13) * 0.3, noise1(k * 1.9, 17) * 0.35]);
+    const vel = add(add(mul(p.basis.f, -0.9), mul(p.basis.r, -1.5)), [noise1(k * 1.7, 11) * 0.35, 0.15 + noise1(k * 2.3, 13) * 0.3, noise1(k * 1.9, 17) * 0.35]);
     const q = add(from, mul(vel, age));
     out[o] = q[0];
     out[o + 1] = q[1];
     out[o + 2] = q[2];
-    out[o + 3] = 0.16 + 0.30 * Math.pow(age, 0.8);
-    out[o + 4] = 0.26 * Math.exp(-age / 2.0) * smooth(0, 0.3, age) * smooth(8, 26, k) * (0.6 + 0.4 * noise1(k * 0.9, 19));
+    out[o + 3] = 0.15 + 0.42 * Math.pow(age, 0.85);
+    out[o + 4] = 0.40 * Math.exp(-age / 1.25) * smooth(0, 0.3, age) * smooth(8, 26, k) * (0.6 + 0.4 * noise1(k * 0.9, 19));
     out[o + 5] = ((k * 0.61803) % 1 + 1) % 1;
   }
 }

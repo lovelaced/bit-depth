@@ -23,6 +23,25 @@ Departures from the build brief, and choices it left open.
   door is an iris that opens from a pinhole and fills the frame exactly on bar 176.
 - **The picture is locked to 16:9** so framing is the same on every screen.
 
+- **Access doors and keys.** At jet's request: blue, yellow and red access doors on bars 10, 14 and 18. The ship collects the
+  matching key exactly one bar earlier and a lamp on the dash lights up. More spinning pickups follow, wilder as the infection
+  grows. The soundtrack has a cue for each.
+- **The escape uses eased copies of the inbound segments**, not literally the same ones. At 90 m/s the original bends would
+  turn the camera at over 300 degrees a second. Materials, doors, signs and side passages are copied, bends are relaxed.
+- **The escape walks back through computer history.** 256 to 16 colors keep textures and lighting. At 4 colors textures and
+  soft light go and flat gray shapes remain, because texture detail turns to noise in four grays. At 2 colors only ink, paper,
+  outlines and coarse halftone are left.
+- **Lamps and fire in the escape are at least 40 m apart**, and anything bright dims as it passes beside us. With a lamp in
+  every segment the tunnel flashed up to 10 times a second.
+- **Exit bar 176:** in the last tenth of bar 175 the light eats the cockpit too, so the frame is fully white on the downbeat.
+  The camera leaves the ship inside that white-out.
+
+## Flash measurement
+
+`tests/flash.ts` counts a region as flashing when cells covering over a quarter of the frame change in the same direction
+within 100 ms by at least 10% of full brightness. It also reports a stricter advisory number where every cell counts alone.
+It is a tool for staying clear of trouble, not a certification.
+
 ## Architecture
 
 - **The mine is ray-traversed, not drawn as meshes per portal.** Each pixel marches through the segment it is in and steps

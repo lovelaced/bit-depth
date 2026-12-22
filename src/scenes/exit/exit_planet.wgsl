@@ -52,10 +52,13 @@ fn world(pos: vec4f) -> vec3f {
     let nn = n4.xy * 2.0 - 1.0; let n = normalize(up * sqrt(max(1.0 - dot(nn, nn), 0.05)) + tx * nn.x + tz * nn.y);
     var alb = s.rgb * s.rgb;
     let g3 = textureSampleLevel(detailT, rep, p / 9.0, clamp(log2(foot / 0.14), 0.0, 6.0)); // ground grain below the map's resolution
-    alb *= mix(1.0, 0.72 + 0.56 * g3.g, (1.0 - s.a) * smoothstep(2.5, 0.3, foot));
-    let od = sunOD(muv, 0.3); let sh = exp(-od * 0.75); let S = SUN_E * sunTrans(RP + 0.1, mu); let sky = skyIrr(mu, 0.2);
+    let g4 = textureSampleLevel(detailT, rep, p / 31.0, clamp(log2(foot / 0.48), 0.0, 6.0));
+    alb *= mix(1.0, (0.62 + 0.76 * g3.g) * (0.70 + 0.60 * g4.g), (1.0 - s.a) * smoothstep(3.5, 0.3, foot));
+    let od = sunOD(muv, 0.3); let sh = 0.06 + 0.94 * exp(-od * 1.9); let S = SUN_E * sunTrans(RP + 0.1, mu); let sky = skyIrr(mu, 0.2);
     let ao = 1.0 - 0.35 * textureSampleLevel(weatherT, samp, muv, lod + 1.0).r;
-    surf = alb / EXPI * (S * max(dot(n, X.sun), 0.0) * smoothstep(-0.02, 0.06, mu) * sh + sky * ao);
+    let slope = max(dot(n, X.sun), 0.0) * 0.8 + max(mu, 0.0) * 0.2; // each texel holds many smaller slopes, some of them lit
+    let skyG = mix(sky, vec3f(dot(sky, vec3f(0.3, 0.6, 0.1))), 0.45);
+    surf = alb / EXPI * (S * slope * smoothstep(-0.02, 0.06, mu) * sh * 1.25 + skyG * ao);
     if (s.a > 0.01) { // sea: rough mirror. Wind patches vary the roughness, which is what makes glint look alive.
       let wind = textureSampleLevel(shapeT, rep, p / 170.0, 0.0); let gust = textureSampleLevel(shapeT, rep, p / 38.0, 0.0);
       let al = clamp(0.060 + 0.15 * smoothstep(0.25, 0.75, wind.b) + 0.10 * (gust.b - 0.5), 0.045, 0.30); let a2 = al * al;
@@ -72,7 +75,7 @@ fn world(pos: vec4f) -> vec3f {
   let a0 = max(atm.x, 0.0); let a1 = select(atm.y, gnd.x, hit); let N = 26.0;
   let pr = phaseR(c); let pm = phaseM(c); var T = vec3f(1.0); var I = vec3f(0.0); var Ic = vec3f(0.0); var Tc = vec3f(1.0); var got = false;
   let mid = select(0.5 * (a0 + a1), a1, hit); var tp = a0; let jit = ihash(pos.xy) - 0.5;
-  let clear = select(1.0, 0.72, hit); // a clean day: less veil over the ground than over the limb
+  let clear = select(1.0, mix(1.0, 0.56, smoothstep(0.0, 0.16, -dot(rd, normalize(ro + rd * gnd.x)))), hit); // a clean day: less veil over the ground than over the limb
   for (var i = 0.0; i < N; i += 1.0) {
     var f = (i + 1.0) / N; // dense samples where the air is thick: near the ground, or around the closest approach
     var t1: f32;

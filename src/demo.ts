@@ -73,7 +73,7 @@ export class Demo {
     if (color.length === 5) buffers.titleHalf = (color[4].x + color[4].w - color[0].x) / title.w;
     const mine = await step(MineLayer.create(gpu, buffers));
     const props = new MeshLayer(gpu);
-    props.add('block', buildBlock(), 220);
+    props.add('block', buildBlock(), 480);
     registerProps(props);
     addPickups(props, 24);
     await step(props.build());

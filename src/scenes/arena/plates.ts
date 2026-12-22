@@ -118,6 +118,12 @@ export class PlateRig {
         const run = (1 - Math.exp(-br.drag * x)) / br.drag;
         const a = br.spin * run;
         pose = { pos: add(br.from.pos, mul(br.vel, run)), basis: rotate(br.from.basis, br.axis, a) };
+        if (br.bar >= 150) {
+          // The ship and the camera fly straight through here. Nothing drifts into the lane.
+          const q = Math.hypot(pose.pos[0], pose.pos[1]) || 1e-3;
+          const room = (8 + p.size) * smooth(0, 0.35, x);
+          if (q < room) pose.pos = [pose.pos[0] * room / q, pose.pos[1] * room / q, pose.pos[2]];
+        }
         const r = Math.hypot(...pose.pos);
         if (r > 95) pose.pos = mul(pose.pos, 95 / r);
         scale = 1 - smooth(br.life * 0.7, br.life, w - br.bar);

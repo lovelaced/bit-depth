@@ -13,10 +13,17 @@ fn airlight(ro: vec3f, rd: vec3f, t1: f32, soft: f32) -> f32 { // integral of 1/
 @fragment fn fs(@builtin(position) pos: vec4f) -> VOut {
   let p = vec2i(pos.xy); var l = textureLoad(lumTex, p, 0); var id = textureLoad(idxTex, p, 0);
   if ((id.b & FLAG_NOFOG) != 0u) { return VOut(l, id); }
-  let rd = normalize(viewRay(pos.xy)); let ro = F.camPos; let t1 = min(l.a, 400.0);
+  var rd = normalize(viewRay(pos.xy)); var ro = F.camPos; let t1 = min(l.a, 400.0);
+  if (A.storm.x > 0.5) { // what lies beyond the exit portal has its own air
+    let k = (98.5 - ro.z) / rd.z; let q = abs(ro.xy + rd.xy * k) - vec2f(4.0, 3.5);
+    if (ro.z > 98.5 || (rd.z > 0.0 && l.a > k && max(q.x, q.y) < 0.0)) { return VOut(l, id); }
+  }
   if ((F.flags & STRIP_LIGHT) != 0u && (F.flags & STRIP_SURF) == 0u) { return VOut(l, id); }
+  // Air on this side of a portal, then air on the other side.
+  var here = 0.0; let hole = holeHit(ro, rd);
+  if (hole > 0.0 && hole < t1) { here = airlight(ro, rd, hole, 30.0); ro = farPoint(ro); rd = farDir(rd); here -= airlight(ro, rd, hole, 30.0); }
   let near = ro + rd * clamp(-dot(ro, rd), 0.0, t1); let d = normalize(near + vec3f(1e-3));
-  var a = airlight(ro, rd, t1, 30.0) * A.core.y * (1.0 - A.core.z) * A.tune.y;
+  var a = (airlight(ro, rd, t1, 30.0) + here) * A.core.y * (1.0 - A.core.z) * A.tune.y;
   if (A.tune.z > 0.0) { // rays: the shell and the cradle cut the light into fans
     var s = 0.0;
     for (var i = 0; i < 6; i++) {

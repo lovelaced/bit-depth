@@ -22,9 +22,15 @@ const MAX_INST = 96;
 const FIRST_LETTER = 2;
 
 export const SIGNS: Sign[] = [
-  { role: null, text: TITLE, from: 177.05, to: 179.25, yaw: 1.5, pitch: -7.4, dist: 50, width: 37, turn: 12, lean: 11, side: 1 },
-  { role: CREDITS[0].role, text: CREDITS[0].name, from: 179.6, to: 181.65, yaw: -25, pitch: -9.5, dist: 44, width: 17, turn: 25, lean: 9, side: -1 },
-  { role: CREDITS[1].role, text: CREDITS[1].name, from: 181.95, to: 184, yaw: -35, pitch: -12, dist: 44, width: 25, turn: 25, lean: 9, side: -1 },
+  { role: null, text: TITLE, from: 176.9, to: 178.98, yaw: 1.5, pitch: -8.6, dist: 50, width: 39, turn: 14, lean: 6, side: 1, exit: [16, 34, -14] },
+  {
+    role: CREDITS[0].role, text: CREDITS[0].name, from: 179.42, to: 181.5,
+    yaw: -23, pitch: -12.6, dist: 44, width: 13, turn: 24, lean: -3, side: -1, exit: [40, 26, -10],
+  },
+  {
+    role: CREDITS[1].role, text: CREDITS[1].name, from: 181.85, to: 184.05,
+    yaw: -41.5, pitch: -14.6, dist: 44, width: 20.5, turn: 22, lean: -3, side: -1, exit: [40, 14, 20],
+  },
 ];
 
 const metal = { ramp: RAMP.WHITE, albedo: 1, gloss: 0.7 };
@@ -60,22 +66,48 @@ function letters(meshes: [string, MeshData][]): Letter[] {
   SIGNS.forEach((s, i) => {
     const size = s.width / textPolygons(s.text.toUpperCase(), 0.17).width;
     lay(i, s.text, size, 0.17, 0);
-    if (s.role) lay(i, s.role, Math.min(size * 0.36, 1.9), 0.3, size * 0.5 + 2.3);
+    if (s.role) lay(i, s.role, 1.35, 0.3, size * 0.5 + 1.75);
   });
   return out;
 }
+/** A broken chunk: an icosphere cut by random planes, then roughened. */
 function rock(): MeshData {
   const b = new MeshBuilder();
   const P: V3[] = [];
   const phi = (1 + Math.sqrt(5)) / 2;
   for (const s of [-1, 1]) for (const q of [-phi, phi]) P.push([0, s, q], [s, q, 0], [q, 0, s]);
-  const v = P.map((p, i) => mul(norm(p), 0.55 + 0.5 * hash(i * 7 + 3)));
+  const cuts = Array.from({ length: 11 }, (_, i): { n: V3; d: number } => ({
+    n: norm([hash(i * 9 + 1) - 0.5, hash(i * 9 + 2) - 0.5, hash(i * 9 + 3) - 0.5]), d: 0.5 + 0.35 * hash(i * 9 + 4),
+  }));
+  const place = (u: V3): V3 => {
+    let r = 1;
+    for (const c of cuts) {
+      const k = dot(u, c.n);
+      if (k > 0.05) r = Math.min(r, c.d / k);
+    }
+    const q = mul(u, r);
+    const wob = 0.035 * (Math.sin(q[0] * 11 + q[1] * 7) + Math.sin(q[1] * 13 - q[2] * 9) + Math.sin(q[2] * 17 + q[0] * 5));
+    return mul([q[0], q[1] * 0.78, q[2] * 1.12], 1 + wob);
+  };
+  const split = (a: V3, c: V3, e: V3, n: number): void => {
+    if (n === 0) {
+      b.tri(place(a), place(c), place(e), { ramp: RAMP.ROCK });
+      return;
+    }
+    const m = (p: V3, q: V3): V3 => norm(add(p, q));
+    const x = m(a, c), y = m(c, e), z = m(e, a);
+    split(a, x, z, n - 1);
+    split(x, c, y, n - 1);
+    split(z, y, e, n - 1);
+    split(x, y, z, n - 1);
+  };
+  const far = (a: V3, c: V3) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]) > 2.1;
   for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) for (let k = j + 1; k < 12; k++) {
-    const d = (a: number, c: number) => Math.hypot(P[a][0] - P[c][0], P[a][1] - P[c][1], P[a][2] - P[c][2]);
-    if (d(i, j) > 2.1 || d(j, k) > 2.1 || d(i, k) > 2.1) continue;
-    const n = cross(add(v[j], mul(v[i], -1)), add(v[k], mul(v[i], -1)));
-    if (dot(n, v[i]) > 0) b.tri(v[i], v[j], v[k], { ramp: RAMP.ROCK });
-    else b.tri(v[i], v[k], v[j], { ramp: RAMP.ROCK });
+    if (far(P[i], P[j]) || far(P[j], P[k]) || far(P[i], P[k])) continue;
+    const n = cross(add(P[j], mul(P[i], -1)), add(P[k], mul(P[i], -1)));
+    const [a, c, e] = [norm(P[i]), norm(P[j]), norm(P[k])];
+    if (dot(n, P[i]) > 0) split(a, c, e, 3);
+    else split(a, e, c, 3);
   }
   return b.build();
 }
@@ -224,7 +256,7 @@ export class LocalScene {
     this.gpu.queue.writeBuffer(this.puffBuf, 0, this.puffData);
 
     // Sun camera, centered on whatever the shot is about.
-    const focusSign = this.poses[bar < 179.5 ? 0 : bar < 181.85 ? 1 : 2].pos;
+    const focusSign = this.poses[bar < 179.2 ? 0 : bar < 181.7 ? 1 : 2].pos;
     const k = smooth(176.8, 177.6, bar) * 0.55;
     const c = add(mul(ship.pos, 1 - k), mul(focusSign, k));
     const R = 26 + 6 * smooth(176.8, 177.6, bar) + Math.hypot(...add(ship.pos, mul(focusSign, -1))) * 0.35;

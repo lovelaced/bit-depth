@@ -36,6 +36,8 @@ export interface PostParams {
   lineOnly: number;
   /** 1 = two-color graphic mode: ink, paper and surface-anchored halftone. */
   duotone: number;
+  /** 2-color mode: 1 = light has eaten the whole frame, cockpit included. */
+  flood: number;
   /** Two-worlds packing: index = shadeA * 16 + shadeB. */
   pack: number;
   // Feedback, in index space.
@@ -54,7 +56,7 @@ export interface PostParams {
 
 export const defaultPost = (): PostParams => ({
   exposure: 1, gamma: 1.7, bloom: 0.35, bloomThreshold: 0.9, shades: 16, dither: 1,
-  line: 0, lineRamp: -1, lineLum: 0.8, lineOnly: 0, duotone: 0, pack: 0,
+  line: 0, lineRamp: -1, lineLum: 0.8, lineOnly: 0, duotone: 0, flood: 0, pack: 0,
   persist: 0, zoom: 1, twist: 0, drift: [0, 0], mosh: 0, melt: 0,
   waveCenter: [0, 0, 0], waveRadius: -1, waveWidth: 2, altAll: 0,
 });

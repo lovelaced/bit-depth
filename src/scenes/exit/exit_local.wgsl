@@ -60,12 +60,13 @@ fn ggx(n: vec3f, v: vec3f, l: vec3f, al: f32, f0: vec3f) -> vec3f {
   let d = a2 / (EXPI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); let k = al * 0.5;
   return (f0 + (vec3f(1.0) - f0) * pow(1.0 - max(dot(h, v), 0.0), 5.0)) * (d * nl / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)));
 }
-const SUN_L = vec3f(3.25, 2.98, 2.62);
+const SUN_L = vec3f(3.45, 2.95, 2.35);
 fn shade(p: vec3f, n: vec3f, v: vec3f, alb: vec3f, metal: f32, rough: f32, sh: f32, ao: f32) -> vec3f {
   let f0 = mix(vec3f(0.045), alb, metal); let dif = alb * (1.0 - metal) / EXPI; let nl = max(dot(n, X.key.xyz), 0.0); let nv = max(dot(n, v), 0.03);
   let F = f0 + (max(vec3f(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-  return SUN_L * sh * (dif * nl + ggx(n, v, X.key.xyz, max(rough * rough, 0.01), f0))
-    + ao * (dif * planetIrr(n) * 2.0 + envLight(reflect(-v, n), rough) * F * 1.7 * mix(1.0, 0.75, rough));
+  return SUN_L * sh * (dif * nl + ggx(n, v, X.key.xyz, max(rough * rough, 0.01), f0) * (1.0 + 0.30 * X.key.w * metal))
+    + SUN_L * sh * ggx(n, v, X.key.xyz, 0.42, alb) * metal * 0.42 // satin: a wide lobe under the sharp one
+    + ao * (dif * (planetIrr(n) * 2.0 + vec3f(0.030, 0.040, 0.062)) + envLight(reflect(-v, n), rough) * F * 1.7 * mix(1.0, 0.75, rough));
 }
 fn rampColor(r: u32) -> vec3f {
   switch r {
@@ -84,10 +85,15 @@ fn n3(p: vec3f) -> f32 { return gnoise(p) * 0.5 + 0.5; }
   if (kind == 1u) { // cast metal, brushed along the word, softly pitted
     let br = gnoise(vec3f(v.op.x * 3.0, v.op.y * 160.0, v.op.z * 60.0)) * smoothstep(0.02, 0.004, px);
     let pit = gnoise(v.op * 9.0);
-    alb = mix(vec3f(0.93, 0.89, 0.83), vec3f(0.80, 0.78, 0.76), pit * 0.5 + 0.5); metal = 1.0; rough = clamp(0.27 + 0.10 * pit + 0.05 * br, 0.12, 0.6);
-    n = normalize(n + vec3f(0.0, br * 0.05, 0.0) + pit * 0.012);
+    alb = mix(vec3f(0.98, 0.80, 0.55), vec3f(0.86, 0.68, 0.46), pit * 0.5 + 0.5); metal = 1.0; rough = clamp(0.33 + 0.08 * pit + 0.05 * br, 0.12, 0.6); // champagne bronze
+    // Faces are cast very slightly domed, so a highlight travels across each letter as we pass.
+    let dome = clamp(v.op.xy, vec2f(-0.6), vec2f(0.6)) * vec2f(0.42, 0.34); let s = max(length(I.m0.xyz), 1e-4);
+    let gw = vec3f(dot(I.m0.xy, dome), dot(I.m1.xy, dome), dot(I.m2.xy, dome)) / s;
+    n = normalize(n + gw + vec3f(0.0, br * 0.05, 0.0) + pit * 0.012);
   } else if (kind == 2u) {
-    alb = vec3f(0.13, 0.12, 0.115) * (0.7 + 0.6 * n3(v.op * 9.0)); rough = 0.95;
+    let e = 0.02; let f0 = gfbm(v.op * 5.0, 4, 0.6); let g = vec3f(gfbm((v.op + vec3f(e, 0.0, 0.0)) * 5.0, 4, 0.6), gfbm((v.op + vec3f(0.0, e, 0.0)) * 5.0, 4, 0.6), gfbm((v.op + vec3f(0.0, 0.0, e)) * 5.0, 4, 0.6)) - f0;
+    let gw = vec3f(dot(I.m0.xyz, g), dot(I.m1.xyz, g), dot(I.m2.xyz, g)) / max(length(I.m0.xyz), 1e-4); n = normalize(n - gw * 1.6 * smoothstep(0.05, 0.006, px));
+    alb = vec3f(0.15, 0.135, 0.12) * (0.7 + 0.6 * n3(v.op * 9.0)); rough = 0.95;
   } else { // the ship, now at real resolution: panel seams, paint wear and burns
     let mat = v.a.y; alb = rampColor(v.a.x) * v.b.x; rough = clamp(0.72 - v.b.y * 0.42, 0.12, 0.95); if (v.a.x == 2u) { metal = 0.75; }
     let grime = n3(v.op * 2.3) * 0.6 + n3(v.op * 7.0) * 0.4; let e = f32(v.a.z) / 255.0 * 4.0;
@@ -104,7 +110,7 @@ fn n3(p: vec3f) -> f32 { return gnoise(p) * 0.5 + 0.5; }
     else if (mat == 203u) { alb = vec3f(0.012, 0.016, 0.020); rough = 0.06; metal = 0.0; }
     else if (mat == 207u) { let r = length(v.uv); emit = mix(vec3f(1.0, 0.75, 0.5), vec3f(0.35, 0.10, 0.03), clamp(r, 0.0, 1.0)) * (0.10 + 3.0 * I.p.w); alb = vec3f(0.05); }
     else if (mat == 212u) { let k = clamp(1.0 - v.uv.y, 0.0, 1.0); return vec4f(vec3f(0.25, 0.55, 1.6) * k * k * k * 1.3 * I.p.z, 0.0); }
-    if (e > 0.0 && mat != 207u) { emit += rampColor(v.a.x) * e * select(2.2, 5.0 * I.p.w, v.a.w == 46u); } // part 46: engine bore, dark while coasting
+    if (e > 0.0 && mat != 207u) { emit += rampColor(v.a.x) * e * select(2.0 + 0.8 * X.key.w, 5.0 * I.p.w, v.a.w == 46u); } // part 46: engine bore, dark while coasting
     let scorch = v.b.z * (0.35 + 0.65 * smoothstep(0.35, 0.62, grime)); alb = mix(alb, vec3f(0.018, 0.016, 0.015), scorch * 0.94); rough = mix(rough, 0.95, scorch); metal *= 1.0 - scorch;
   }
   return vec4f(shade(v.wp, n, V, alb, metal, rough, sh, 1.0) + emit, alpha);
@@ -151,7 +157,7 @@ struct PV { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) 
 @fragment fn fsPuff(v: PV) -> @location(0) vec4f {
   let r = length(v.uv); if (r > 1.0) { discard; }
   let n = textureSampleLevel(shapeT, rep, vec3f(v.uv * 0.16 + v.k.y * 7.3, v.k.y * 3.1), 0.0); let m = textureSampleLevel(shapeT, rep, vec3f(v.uv * 0.45 + v.k.y * 3.7, v.k.y), 0.0);
-  let d = pow(1.0 - r * r, 1.5) * smoothstep(0.28, 0.85, n.b * 0.65 + m.b * 0.45);
+  let d = pow(1.0 - r * r, 1.5) * smoothstep(0.10, 0.95, n.b * 0.65 + m.b * 0.45);
   let a = clamp(d * v.k.x, 0.0, 1.0); let V = normalize(v.wp - X.local); let c = dot(V, X.sun);
   let L = SUN_L * (hg(c, 0.72) * 0.9 + 0.05) + planetIrr(vec3f(0.0, -1.0, 0.0)) * 0.07;
   return vec4f(L * a, a * 0.55);

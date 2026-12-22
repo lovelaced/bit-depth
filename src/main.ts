@@ -1,12 +1,14 @@
 import { requestGpu, NoWebGpuError } from './gpu/device.ts';
 import type { Gpu } from './gpu/device.ts';
 import { labFailed, registerLab } from './gpu/labkit.ts';
-import { readTexture } from './gpu/readback.ts';
+import { blobToBase64, readTexture } from './gpu/readback.ts';
 import { renderSoundtrack } from './audio/render.ts';
 import { Demo } from './demo.ts';
 import type { DemoOptions } from './demo.ts';
 import { BAR, DURATION, SAMPLE_RATE } from './timeline.ts';
+import { TITLE } from './credits.ts';
 import { DebugPanel } from './ui/debug.ts';
+import { drawTitle } from './ui/title.ts';
 
 const q = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -16,6 +18,7 @@ const options = (): DemoOptions => ({
   quality: (['low', 'medium', 'high'].includes(q.get('quality') ?? '') ? q.get('quality') : 'high') as DemoOptions['quality'],
   rawIndex: q.get('debug') === 'indices',
   skipExit: q.has('noexit'),
+  tolerant: q.has('harness'),
 });
 
 /** The largest 16:9 picture that fits, in device pixels. */
@@ -71,6 +74,65 @@ async function harness(gpu: Gpu): Promise<void> {
       await gpu.queue.onSubmittedWorkDone();
       return out;
     },
+    /** Raw RGBA of consecutive frames, base64, for the video tool. Call in order; `first` rebuilds history. */
+    async frames(k0: number, n: number, w: number, h: number, first: boolean) {
+      const { demo, out } = await get(w, h);
+      const parts: string[] = [];
+      for (let k = k0; k < k0 + n; k++) {
+        const t = k / 60 + 1e-5;
+        if (first && k === k0) demo.seekRender(t, out.createView(), 'rgba8unorm');
+        else demo.render(t, out.createView(), 'rgba8unorm');
+        const img = await readTexture(gpu, out);
+        parts.push(await blobToBase64(new Blob([img.data as Uint8Array<ArrayBuffer>])));
+      }
+      return parts;
+    },
+    /**
+     * Play k0..k0+n at 60 fps and return, per frame, relative luminance on a 32x18 grid (0..255, linear)
+     * followed by the share of saturated red in each cell.
+     */
+    async luma(k0: number, n: number, first: boolean) {
+      const { demo, out } = await get(960, 540);
+      const lin = Float32Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+      const res = new Uint8Array(n * 32 * 18 * 2);
+      for (let k = 0; k < n; k++) {
+        const t = (k0 + k) / 60 + 1e-5;
+        if (first && k === 0) demo.seekRender(t, out.createView(), 'rgba8unorm');
+        else demo.render(t, out.createView(), 'rgba8unorm');
+        const { data } = await readTexture(gpu, out);
+        const sum = new Float32Array(576);
+        const red = new Float32Array(576);
+        for (let y = 0; y < 540; y += 2) {
+          const cy = Math.floor(y / 30) * 32;
+          for (let x = (y >> 1) & 1; x < 960; x += 2) {
+            const o = (y * 960 + x) * 4;
+            const R = lin[data[o]], G = lin[data[o + 1]], B = lin[data[o + 2]];
+            const c = cy + Math.floor(x / 30);
+            sum[c] += 0.2126 * R + 0.7152 * G + 0.0722 * B;
+            if (R / (R + G + B + 1e-4) >= 0.8 && R > 0.1) red[c]++;
+          }
+        }
+        for (let c = 0; c < 576; c++) {
+          res[(k * 2) * 576 + c] = Math.round((sum[c] / 225) * 255);
+          res[(k * 2 + 1) * 576 + c] = Math.round((red[c] / 225) * 255);
+        }
+      }
+      return blobToBase64(new Blob([res]));
+    },
+    /** Distinct colors on screen after seeking to each time. */
+    async colors(ts: number[], w: number, h: number) {
+      const { demo, out } = await get(w, h);
+      const r: number[] = [];
+      for (const t of ts) {
+        demo.seekRender(t, out.createView(), 'rgba8unorm');
+        const { data } = await readTexture(gpu, out);
+        const seen = new Set<number>();
+        const px = new Uint32Array(data.buffer);
+        for (let i = 0; i < px.length; i++) seen.add(px[i]);
+        r.push(seen.size);
+      }
+      return r;
+    },
     /** GPU milliseconds for each time in ts. */
     async timing(ts: number[], w: number, h: number) {
       const { demo, out } = await get(w, h);
@@ -90,6 +152,7 @@ async function harness(gpu: Gpu): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  drawTitle($('title'), TITLE);
   let lost = false;
   const gpu = await requestGpu((why) => {
     lost = true;

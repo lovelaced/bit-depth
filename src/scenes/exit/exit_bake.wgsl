@@ -63,9 +63,9 @@ const CY4 = vec2f(30.0, -26.0);
   let tiny = gfbm(p * 620.0 + 8.0, 4, 0.6);
   let cu = smoothstep(0.12, 0.95, lumps * 0.85 + tiny * 0.42 + cluster * 0.85 + 0.20);
   // Closed cells: a quilted deck far out over the sea.
-  let deck = smoothstep(0.05, 0.6, gfbm(p * 7.5 + 33.0, 4, 0.5) + 0.05);
+  let deck = smoothstep(0.12, 0.75, gfbm(p * 7.5 + 33.0, 4, 0.5) + 0.05);
   let cells = worley(warp3(wp, 120.0, 0.0022) * 105.0);
-  let quilt = smoothstep(0.02, 0.30, cells.y - cells.x + lumps * 0.10) * (0.62 + 0.2 * lumps);
+  let quilt = mix(0.62, smoothstep(0.02, 0.30, cells.y - cells.x + lumps * 0.10), 0.45) * (0.72 + 0.35 * lumps + 0.25 * cluster);
   let storm = smoothstep(0.50, 0.85, cov); // only real weather may grow tall
   cov = max(cov, calm * (0.30 + 0.70 * cu));
   cov = max(cov, calm * deck * (0.32 + 0.55 * quilt));
@@ -89,7 +89,7 @@ fn landHeight(p: vec3f, oct: i32) -> f32 {
   let w = warp3(warp3(p, 3.0, 0.10), 11.0, 0.020);
   // An authored coastline: a continent to the left running away from us, an arc of islands, open sea to the right.
   let left = 1.0 - smoothstep(-0.10, 0.20, dot(w - deg(-0.6, 8.2), normalize(vec3f(1.0, 0.0, 0.42))) * 2.6);
-  let c = gfbm(w * 3.4 + 21.0, 5, 0.52) * 0.55 + gfbm(w * 17.0, oct, 0.56) * 0.24;
+  let c = gfbm(w * 3.4 + 21.0, 5, 0.52) * 0.55 + gfbm(w * 17.0, oct, 0.56) * 0.17;
   return c + left * 0.62 - 0.30;
 }
 @compute @workgroup_size(8, 8) fn surface(@builtin(global_invocation_id) id: vec3u) {
@@ -104,16 +104,16 @@ fn landHeight(p: vec3f, oct: i32) -> f32 {
   let k = 0.0009;
   let mx = ridged(warp3(normalize(p + tx * k), 30.0, 0.006) * 26.0 + 2.0, 8, 0.55);
   let mz = ridged(warp3(normalize(p + tz * k), 30.0, 0.006) * 26.0 + 2.0, 8, 0.55);
-  let amp = 7.0 * belt * smoothstep(0.0, 0.2, cont) + 1.4; // km
+  let amp = 3.4 * belt * smoothstep(0.0, 0.2, cont) + 1.4; // km
   let g = vec2f(pow(mx, 1.6) - pow(mtn, 1.6), pow(mz, 1.6) - pow(mtn, 1.6)) * amp / (k * RP) * land;
   let n = normalize(vec3f(-g.x, 1.0, -g.y));
 
-  let moist = gfbm(p * 5.0 + 70.0, 5, 0.55) + 0.25 * gfbm(p * 60.0, 5, 0.6) + 0.35 * (1.0 - smoothstep(0.0, 0.25, cont));
+  let moist = gfbm(p * 5.0 + 70.0, 5, 0.55) + 0.25 * gfbm(p * 60.0, 5, 0.6) + 0.35 * (1.0 - smoothstep(0.0, 0.25, cont)) + 0.12;
   let grain = gfbm(p * 190.0, 5, 0.65);
-  let desert = mix(vec3f(0.42, 0.27, 0.15), vec3f(0.56, 0.42, 0.27), smoothstep(-0.5, 0.6, grain + gfbm(p * 33.0, 4, 0.5)));
-  let rust = vec3f(0.34, 0.17, 0.09);
-  let green = mix(vec3f(0.045, 0.085, 0.030), vec3f(0.13, 0.15, 0.055), smoothstep(-0.6, 0.6, grain));
-  let steppe = vec3f(0.24, 0.20, 0.11);
+  let desert = mix(vec3f(0.36, 0.27, 0.13), vec3f(0.55, 0.45, 0.27), smoothstep(-0.5, 0.6, grain + gfbm(p * 33.0, 4, 0.5)));
+  let rust = vec3f(0.33, 0.20, 0.09);
+  let green = mix(vec3f(0.035, 0.085, 0.022), vec3f(0.12, 0.17, 0.045), smoothstep(-0.6, 0.6, grain));
+  let steppe = vec3f(0.23, 0.22, 0.09);
   var col = mix(desert, rust, smoothstep(0.1, 0.7, gfbm(p * 22.0 + 11.0, 4, 0.55)) * 0.7);
   col = mix(col, steppe, smoothstep(-0.25, 0.10, moist)); col = mix(col, green, smoothstep(0.05, 0.42, moist));
   let rock = vec3f(0.23, 0.185, 0.15); col = mix(col, rock, smoothstep(0.30, 0.85, elev) * 0.8);
