@@ -50,19 +50,10 @@ const SHIP = new FlowTrack([
   [128.5, 34, 8, -52], [130, 10, 2, -62], [132, -4, -6, -64], [134, -6, -5, -60], [134.4, -6, -5, -60],
   [138.4, -10, -9, -74], [139.5, -9, -8, -79], [142, -7, -6, -76], [146, -2.5, -3, -67], [148, 0, 0, -60],
   // the last run, straight through the ribs and out
-  [149, 0, 0, -52], [150, 0, 0, -36], [150.5, 0, -1.6, -22], [151, 0, -2.6, 4], [151.5, 0, -0.6, 45.6], [152, 0, 0, 86.5],
+  [149, 0, 0, -52], [150, 0, 0, -36], [150.5, 0, -1.6, -20], [151, 0, -2.2, 14], [151.5, 0, -1.4, 52.6], [152, 0, -1.4, 86],
 ], 1);
-/** Exit speed: 45 m/s. The last keys above are spaced for it. */
-export const shipPos = (w: number): V3 => {
-  if (w >= 151.5) {
-    // Settle onto the exit axis at a constant 45 m/s by bar 152.
-    const x = (152 - w) * BAR;
-    const p = SHIP.v3(w);
-    const k = smooth(151.5, 151.95, w);
-    return [p[0] * (1 - k), p[1] * (1 - k), mix(p[2], 86.5 - 45 * x, k)];
-  }
-  return SHIP.v3(w);
-};
+/** The last keys run at about 45 m/s. handoff.ts takes over from them during bar 151. */
+export const shipPos = (w: number): V3 => SHIP.v3(w);
 const AIM = new EaseTrack([[104.9, 1], [105.0, 1], [108, 1], [109, 0.7], [115, 0.8], [116, 1], [123, 1], [124, 0], [126.4, 0], [127.2, 1], [152, 1]]);
 const shipVel = (w: number): V3 => mul(sub(shipPos(w + 0.02), shipPos(w - 0.02)), 1 / (0.04 * BAR));
 const shipDir = (w: number): V3 => {
@@ -95,7 +86,7 @@ export function shipPose(w: number): Pose {
   return { pos, basis: mulB(flat, ypr(tumble[0] + hov[0], tumble[1] + hov[1], roll)) };
 }
 export const shipDamage = (w: number): number =>
-  0.2 * smooth(105, 105.05, w) + 0.2 * smooth(112.72, 112.76, w) + 0.2 * smooth(126.2, 126.25, w) + 0.25 * smooth(134.27, 134.5, w) + 0.1 * smooth(150.6, 150.7, w);
+  0.2 * smooth(105, 105.05, w) + 0.2 * smooth(112.72, 112.76, w) + 0.2 * smooth(126.2, 126.25, w) + 0.25 * smooth(134.27, 134.5, w) + 0.05 * smooth(150.6, 150.7, w);
 
 // ---- Portals in the folding room --------------------------------------------------------------------
 // The missile leaves through `a` and comes back through `b`. Frames have forward along the flight.
