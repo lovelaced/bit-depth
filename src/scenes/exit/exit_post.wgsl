@@ -41,10 +41,10 @@ fn suv(pos: vec4f, scale: f32) -> vec2f { return pos.xy * scale / vec2f(textureD
   let g = 0.5 - uv; var gh = vec3f(0.0);
   for (var i = 0; i < 3; i++) {
     let k = array<f32, 3>(0.62, 1.35, -0.42)[i]; let q = 0.5 + g * k; let w = smoothstep(0.62, 0.0, length((q - 0.5) * asp) * 0.9);
-    let s = max(textureSampleLevel(bloomT, samp, q, 1.0).rgb - 2.2, vec3f(0.0));
-    gh += s * w * array<vec3f, 3>(vec3f(0.35, 0.65, 1.0), vec3f(1.0, 0.55, 0.35), vec3f(0.45, 1.0, 0.7))[i];
+    let s = max(textureSampleLevel(softT, samp, q, 0.0).rgb - 0.35, vec3f(0.0));
+    gh += s * w * array<vec3f, 3>(vec3f(0.30, 0.55, 1.0), vec3f(1.0, 0.52, 0.30), vec3f(0.45, 0.75, 1.0))[i];
   }
-  c += gh * 0.0035;
+  c += gh * 0.010;
   let v = length((uv - 0.5) * vec2f(1.0, 0.72)); c *= 1.0 - 0.34 * smoothstep(0.25, 0.75, v);
   var o = agx(c * X.exposure);
   o = mix(o, vec3f(1.0), X.white);
@@ -55,6 +55,7 @@ fn suv(pos: vec4f, scale: f32) -> vec2f { return pos.xy * scale / vec2f(textureD
   let n = ihash(pos.xy) + ihash(pos.yx + 71.3) - 1.0; // triangular, one code value wide
   return vec4f(clamp(o + n / 255.0 * select(1.0, 0.0, X.dot >= 1.0), vec3f(0.0), vec3f(1.0)), 1.0);
 }
+@group(1) @binding(3) var softT: texture_2d<f32>; // a very blurred level, for ghosts
 @group(1) @binding(2) var dbg: texture_2d<f32>;
 @fragment fn blit(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let uv = pos.xy / X.res; let asp = X.res.x / X.res.y; var q = (uv - 0.5) * vec2f(asp, -1.0) * X.white + vec2f(0.5) + X.sunUV;

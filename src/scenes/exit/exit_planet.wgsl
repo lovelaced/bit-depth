@@ -2,11 +2,12 @@
 //#include "exit_scene"
 @group(1) @binding(0) var cloudT: texture_2d<f32>;
 @group(1) @binding(1) var cloudD: texture_2d<f32>;
+@group(1) @binding(2) var localT: texture_2d<f32>; // ship and lettering, premultiplied
 
 fn starField(d: vec3f) -> vec3f {
   var col = vec3f(0.0);
   for (var L = 0; L < 2; L++) {
-    let s = select(150.0, 340.0, L == 1);
+    let s = select(110.0, 230.0, L == 1);
     // Cube-face cells keep star size even across the sky.
     let a = abs(d); var uv: vec2f; var face = 0.0;
     if (a.x > a.y && a.x > a.z) { uv = d.yz / a.x; face = select(1.0, 2.0, d.x > 0.0); }
@@ -14,7 +15,7 @@ fn starField(d: vec3f) -> vec3f {
     else { uv = d.xy / a.z; face = select(5.0, 6.0, d.z > 0.0); }
     let g = uv * s; let i = floor(g); let h = h33(vec3f(i, face * 19.0 + f32(L) * 7.0)); let h2 = h33(vec3f(i.yx, face * 31.0));
     let pxs = s * 2.0 * X.tanX / X.res.x; let r = length(g - i - 0.25 - h.xy * 0.5) / max(pxs, 0.02);
-    let mag = pow(max(h.z - 0.88, 0.0) / 0.12, 7.0) * select(2.4, 1.1, L == 1) + pow(max(h.z - 0.88, 0.0) / 0.12, 2.0) * 0.05;
+    let mag = pow(max(h.z - 0.93, 0.0) / 0.07, 6.0) * select(2.4, 1.1, L == 1) + pow(max(h.z - 0.93, 0.0) / 0.07, 2.0) * 0.03;
     let tint = mix(vec3f(1.0, 0.78, 0.58), vec3f(0.68, 0.82, 1.0), h2.x);
     col += tint * mag * exp(-r * r * 1.1);
   }
@@ -25,13 +26,18 @@ fn starField(d: vec3f) -> vec3f {
 }
 
 @fragment fn planet(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let near = textureLoad(localT, vec2i(pos.xy), 0);
+  if (near.a > 0.998) { return vec4f(near.rgb, 1.0); }
+  return vec4f(near.rgb + (1.0 - near.a) * world(pos), 1.0);
+}
+fn world(pos: vec4f) -> vec3f {
   let uv = pos.xy / X.res; let rd = exitRay(uv); let ro = X.camPos; let c = dot(rd, X.sun);
   var bg = starField(rd) * 0.034 * X.stars;
   let sd = acos(clamp(dot(rd, X.seen), -1.0, 1.0)); let disc = smoothstep(0.0062, 0.0052, sd);
   let atm = raySphere(ro, rd, RT); let gnd = raySphere(ro, rd, RP);
   let hit = gnd.y > gnd.x && gnd.x > 0.0;
   if (!hit) { bg += vec3f(1.0, 0.97, 0.92) * disc * 1400.0; }
-  if (atm.y < max(atm.x, 0.0)) { return vec4f(bg, 1.0); }
+  if (atm.y < max(atm.x, 0.0)) { return bg; }
 
   // Clouds: upsample, rejecting neighbors on the other side of the limb.
   let cl = textureSampleLevel(cloudT, samp, uv, 0.0); let cdim = vec2f(textureDimensions(cloudD));
@@ -80,5 +86,5 @@ fn starField(d: vec3f) -> vec3f {
   }
   if (!got) { Ic = I; Tc = T; }
   let behind = I - Ic + T * select(bg, surf, hit);
-  return vec4f(Ic + Tc * cl.rgb + cl.a * behind, 1.0);
+  return Ic + Tc * cl.rgb + cl.a * behind;
 }

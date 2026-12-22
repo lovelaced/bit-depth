@@ -12,10 +12,9 @@ struct Exit {
   res: vec2f, cloudRes: vec2f,
   stars: f32, dot: f32, dotR: f32, sunVis: f32,
   sunUV: vec2f, pull: f32, chord: f32,
-  shipPos: vec3f, engine: f32,
-  shipR: vec3f, damage: f32,
-  shipU: vec3f, lead: f32,
-  shipF: vec3f, moon: f32,
+  shipMoon: vec4f,                 // moonlet surface normal
+  moonC: vec4f,                    // crater center, local m
+  key: vec4f, spare1: vec4f,       // key: light direction for local objects
   seen: vec3f, pad: f32,           // toward the visible sun disc
 }
 @group(0) @binding(0) var<uniform> X: Exit;

@@ -28,13 +28,14 @@ void (async () => {
     const out: Record<string, number[]> = {};
     for (const b of bars) {
       const all: number[][] = [];
+      const totals: number[] = [];
       for (let i = 0; i < 12; i++) {
         await draw(b * 1.5, w, h);
-        all.push([...(await get(w, h)).timings]);
+        all.push([...(await get(w, h)).timings]); totals.push((await get(w, h)).total);
       }
       const sum = all.map((x) => x.reduce((a, c) => a + c, 0));
-      const best = all[sum.indexOf([...sum].sort((a, c) => a - c)[6])];
-      out[`bar ${b}`] = [...best, best.reduce((a, c) => a + c, 0)].map((x) => Math.round(x * 100) / 100);
+      const tot: number = Math.min(...totals); const best = all[sum.indexOf([...sum].sort((a, c) => a - c)[6])];
+      out[`bar ${b}`] = [...best, tot].map((x) => Math.round(x * 100) / 100);
     }
     return out;
   };

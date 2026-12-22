@@ -13,6 +13,10 @@ export const SUN_AZ = 31 * RAD;
 const toward = (el: number): V3 => [Math.cos(el) * Math.sin(SUN_AZ), Math.sin(el), Math.cos(el) * Math.cos(SUN_AZ)];
 export const SUN: V3 = toward(SUN_EL);
 export const SUN_SEEN: V3 = toward(SUN_SEEN_EL);
+/** Key light for the ship and the lettering, swung wide of the real sun so faces catch some of it. */
+const KEY_EL = 17 * RAD;
+const KEY_AZ = 56 * RAD;
+export const KEY: V3 = [Math.cos(KEY_EL) * Math.sin(KEY_AZ), Math.sin(KEY_EL), Math.cos(KEY_EL) * Math.cos(KEY_AZ)];
 
 export interface ExitCam {
   pos: V3; // km from the planet's center
@@ -46,8 +50,8 @@ export function exitCam(t: number): ExitCam {
   let yaw = mix(9, 1.5, smoother(176, 179.5, b));
   let roll = mix(-9, 1.5, smoother(176, 180, b));
   // Slow drift through the credits: more planet each time.
-  pitch += mix(0, -4.0, smoother(179.4, 183.6, b));
-  yaw += mix(0, -9, smoother(179, 184.5, b));
+  pitch += mix(0, -2.5, smoother(179.0, 181.5, b)) + mix(0, -2.5, smoother(181.5, 183.8, b));
+  yaw += mix(0, -31, smoother(179.0, 181.7, b)) + mix(0, -5, smoother(181.5, 184.5, b));
   roll += 1.2 * Math.sin((b - 178) * 0.7) * smooth(178, 180, b);
   let fov = mix(104, 66, smoother(176, 178.2, b));
   fov = mix(fov, 60, smooth(179, 184, b));

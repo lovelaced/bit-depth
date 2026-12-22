@@ -2,6 +2,7 @@
 import type { Gpu } from '../../gpu/device.ts';
 import { shader } from '../../gpu/shader.ts';
 import { exitCam, SUN, SUN_SEEN } from './camera.ts';
+import { LocalScene } from './local.ts';
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const UNIFORM_FLOATS = 112;
@@ -25,11 +26,13 @@ export class ExitScene {
   private pipes!: Record<string, GPURenderPipeline>;
   private groups!: Record<string, GPUBindGroup>;
   private hdr: GPUTextureView;
+  private local!: LocalScene;
   private cloud: [GPUTextureView, GPUTextureView];
   private bloom: GPUTextureView[] = [];
   private ts?: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer; busy: boolean };
-  /** GPU milliseconds: clouds, planet, bloom and film. */
+  /** GPU milliseconds: ship and lettering, clouds, planet, bloom and film. Passes overlap; `total` is wall time. */
   timings: number[] = [];
+  total = 0;
 
   private constructor(gpu: Gpu, w: number, h: number) {
     this.gpu = gpu;
@@ -64,6 +67,7 @@ export class ExitScene {
   static async create(gpu: Gpu, w: number, h: number): Promise<ExitScene> {
     const s = new ExitScene(gpu, w, h);
     await s.bake();
+    s.local = await LocalScene.create(gpu, s.layout0, w, h);
     await s.build();
     s.render0();
     return s;
@@ -180,10 +184,11 @@ export class ExitScene {
       entries: [
         { binding: 0, visibility: F, texture: {} },
         { binding: 1, visibility: F, texture: { sampleType: 'unfilterable-float' } },
+        { binding: 2, visibility: F, texture: {} },
       ],
     });
     const lOne = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, texture: {} }] });
-    const lTwo = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, texture: {} }, { binding: 1, visibility: F, texture: {} }] });
+    const lTwo = d.createBindGroupLayout({ entries: [0, 1, 3].map((binding) => ({ binding, visibility: F, texture: {} })) });
     const lDbg = d.createBindGroupLayout({ entries: [{ binding: 2, visibility: F, texture: {} }] });
     const pipe = (label: string, module: GPUShaderModule, entryPoint: string, l1: GPUBindGroupLayout | null, targets: GPUColorTargetState[]) =>
       d.createRenderPipelineAsync({
@@ -209,9 +214,9 @@ export class ExitScene {
     const bg = (layout: GPUBindGroupLayout, rs: Record<number, GPUBindingResource>) =>
       d.createBindGroup({ layout, entries: Object.entries(rs).map(([b, resource]) => ({ binding: Number(b), resource })) });
     this.groups = {
-      planet: bg(lPlanet, { 0: this.cloud[0], 1: this.cloud[1] }),
+      planet: bg(lPlanet, { 0: this.cloud[0], 1: this.cloud[1], 2: this.local.view }),
       first: bg(lOne, { 0: this.hdr }),
-      film: bg(lTwo, { 0: this.hdr, 1: this.bloom[0] }),
+      film: bg(lTwo, { 0: this.hdr, 1: this.bloom[0], 3: this.bloom[4] }),
     };
     this.bloom.forEach((b, i) => (this.groups[`b${i}`] = bg(lOne, { 0: b })));
     for (const m of ['weather', 'surf', 'norm', 'lit']) this.groups[`dbg-${m}`] = bg(lDbg, { 2: this.maps[m].createView() });
@@ -237,6 +242,7 @@ export class ExitScene {
     u.set([this.w, this.h, this.cw, this.ch], 56);
     u.set([cam.stars, cam.dot, cam.dotR * this.w, 0], 60);
     u.set(SUN_SEEN, 84);
+    this.local.update(t, cam, u, tanX, (tanX * this.h) / this.w);
     if (this.debug) {
       u[19] = this.debug.zoom;
       u[64] = this.debug.u;
@@ -264,6 +270,7 @@ export class ExitScene {
       pass('blit', [this.view], 'blit', `dbg-${this.debug.map}`);
       return;
     }
+    this.local.draw(enc, this.group0, timed ? this.ts!.set : undefined, 6);
     pass('clouds', this.cloud, 'clouds', undefined, 'clear', [0, 1]);
     pass('planet', [this.hdr], 'planet', 'planet', 'clear', [2, 3]);
     pass('bloom', [this.bloom[0]], 'first', 'first', 'clear', [4]);
@@ -271,8 +278,8 @@ export class ExitScene {
     for (let i = BLOOMS - 1; i > 0; i--) pass('bloom', [this.bloom[i - 1]], 'up', `b${i}`, 'load');
     pass('film', [this.view], 'film', 'film', 'clear', [undefined, 5]);
     if (timed) {
-      enc.resolveQuerySet(this.ts!.set, 0, 6, this.ts!.resolve, 0);
-      enc.copyBufferToBuffer(this.ts!.resolve, 0, this.ts!.read, 0, 48);
+      enc.resolveQuerySet(this.ts!.set, 0, 8, this.ts!.resolve, 0);
+      enc.copyBufferToBuffer(this.ts!.resolve, 0, this.ts!.read, 0, 64);
     }
   }
 
@@ -282,7 +289,8 @@ export class ExitScene {
     this.ts.busy = true;
     await this.ts.read.mapAsync(GPUMapMode.READ);
     const q = new BigUint64Array(this.ts.read.getMappedRange());
-    this.timings = [0, 1, 2].map((i) => Number(q[i * 2 + 1] - q[i * 2]) / 1e6);
+    this.timings = [3, 0, 1, 2].map((i) => Number(q[i * 2 + 1] - q[i * 2]) / 1e6);
+    this.total = Number(q[5] - q[6]) / 1e6;
     this.ts.read.unmap();
     this.ts.busy = false;
     return this.timings;
