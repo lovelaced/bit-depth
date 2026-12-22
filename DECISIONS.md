@@ -17,8 +17,8 @@ Departures from the build brief, and choices it left open.
   audience what the reactor is before we reach it. In the escape they run dry and burst.
 - **The wound.** From bar 150.25 color visibly drains out of the Keeper's core, before the countdown lights up.
 - **The escape is the same mine, backwards**, through the same segment graph, minus the impossible rooms.
-- **Speed cues in the 2-color section** come from long edge lines. Large features are at least 30 m apart, because tunnel ribs
-  every 8 m at 90 m/s would flicker at about 11 Hz and break the flash limit.
+- **Speed cues in the 2-color section** come from long edge lines and large shapes at least 30 m apart. Ribs every 8 m would turn
+  to mush at 90 m/s.
 - **The exit is an iris.** At 90 m/s the mouth is only 34 m away on bar 175 beat 4, far too big to be one pixel. So the last
   door is an iris that opens from a pinhole and fills the frame exactly on bar 176.
 - **The picture is locked to 16:9** so framing is the same on every screen.
@@ -31,8 +31,9 @@ Departures from the build brief, and choices it left open.
 - **The escape walks back through computer history.** 256 to 16 colors keep textures and lighting. At 4 colors textures and
   soft light go and flat gray shapes remain, because texture detail turns to noise in four grays. At 2 colors only ink, paper,
   outlines and coarse halftone are left.
-- **Lamps and fire in the escape are at least 40 m apart**, and anything bright dims as it passes beside us. With a lamp in
-  every segment the tunnel flashed up to 10 times a second.
+- **The escape strobes with the drums.** On each color drop, and on the main snares from 64 colors down, the palette turns inside
+  out for two to eight frames: dark becomes light, hues stay. Only the final lookup changes, so it costs no colors. The last
+  snare roll flips the picture on every hit and stops for the single white pixel of the exit. Lamps whip past every 17 m.
 - **Exit bar 176:** in the last tenth of bar 175 the light eats the cockpit too, so the frame is fully white on the downbeat.
   The camera leaves the ship inside that white-out.
 

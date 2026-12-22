@@ -1,7 +1,7 @@
 // Scene 7, bars 152-175. The remaining color count is the countdown.
 import { add, clamp, hash, mix, mulB, noise1, smooth, step01, xform, ypr } from './util.ts';
 import type { MeshInstance } from '../engine/meshlayer.ts';
-import { PALETTES, cycleRamps, mixPalettes, reducePalette } from '../engine/palettes.ts';
+import { PALETTES, cycleRamps, invertPalette, mixPalettes, reducePalette } from '../engine/palettes.ts';
 import { RAMP } from '../engine/ramps.ts';
 import type { FrameState, Layer } from '../engine/types.ts';
 import { score } from '../score/index.ts';
@@ -27,8 +27,28 @@ const jolts: Jolt[] = [
 /** Gates: 256 hangs a bar into the shaft, the others sit exactly where their stage begins. */
 const gates = ESCAPE_STAGES.map((s, i) => ({ text: String(s.colors), bar: i === 0 ? 153 : s.bar }));
 
-/** Meters between lamps that still work. At 90 m/s that is under two per second. */
-const LAMP_GAP = 46;
+/** Meters between lamps that still work. They whip past up to five times a second. */
+const LAMP_GAP = 17;
+
+/**
+ * The palette turns inside out on the drums, harder with every color lost. Only the final lookup changes, so
+ * this costs no colors. Seconds per hit for each stage: on the drop itself, then on the main snares.
+ */
+const DROP = [0, 0.067, 0.083, 0.1, 0.117, 0.133];
+const SNAP = [0, 0, 0.034, 0.05, 0.05, 0.067];
+/** The last roll flips the picture on every hit, faster and faster, and stops for the single pixel of the exit. */
+const ROLL = 175.43;
+const PIXEL = markers('exitpixel')[0].bar;
+function inverted(t: number, k: number): boolean {
+  const bar = t / BAR;
+  if (k > 0 && t - ESCAPE_STAGES[k].bar * BAR < DROP[k]) return true;
+  if (bar >= PIXEL) return false;
+  const { events, index } = score.lanes.snare;
+  const now = index(t);
+  if (bar >= ROLL) return (now - index(ROLL * BAR)) % 2 === 1;
+  for (let i = now; i >= 0 && t - events[i].t < SNAP[k]; i--) if (events[i].vel > 0.95) return true;
+  return false;
+}
 
 export async function createEscape(ctx: Ctx): Promise<Scene> {
   const { world, mine, props, cockpit } = ctx;
@@ -89,6 +109,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
         P.a[i * 3 + 1] *= 1 - gray;
         P.a[i * 3 + 2] *= 1 - gray;
       }
+      if (inverted(t, k)) invertPalette(P.a);
       P.b.set(P.a);
 
       const post = s.post;
@@ -126,7 +147,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
         const mid = seg.s0 + seg.len / 2 - MOUTH;
         if (gates.some((g) => Math.abs(mid - metersToMouth(g.bar)) < 17)) return 0.12;
         const h = hash(i * 29 + 3);
-        // Power is failing: one lamp in 40 m or more still burns. Any closer and the tunnel would strobe.
+        // Power is failing: only some lamps still burn.
         const alive = Math.floor(seg.s0 / LAMP_GAP) !== Math.floor((seg.s0 + seg.len) / LAMP_GAP) ? 1 : 0.03;
         const fail = k === 4 ? 0 : smooth(0, 0.5, (bar - 152) / 24 - h * 0.9);
         const buzz = noise1(t * 6 + h * 50, i) * 0.25 * fail;

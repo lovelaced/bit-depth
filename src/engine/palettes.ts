@@ -240,6 +240,13 @@ export function reducePalette(p: Palette, ramps: number, shades: number, k: numb
   }
 }
 
+/** Light becomes dark and dark becomes light. Hues stay, and so does the number of colors. */
+export function invertPalette(p: Palette): void {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < p.length; i += 3) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); }
+  for (let i = 0; i < p.length; i += 3) p[i] = lo + hi - p[i];
+}
+
 /** Two-worlds palettes. A colors by the high four bits, B by the low four. */
 export function packedPalette(source: Palette, rampOf: (shade: number) => number, high: boolean): Palette {
   const p = new Float32Array(768);

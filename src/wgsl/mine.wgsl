@@ -271,8 +271,8 @@ fn shade(h: Hit) -> Shade {
   o.emit += dyn[si].z * m.albedo;
   if (U.white > 0.0 && ((*S).flags & F_YARD) != 0u && kind != K_DOOR) { o.emit += U.white * 6.0; o.n = vec3f(0.0, 0.0, 1.0); o.id = 0.5; o.line = 0.0; }
   if (noTex && !gfx) { o.emit *= 0.6; }
-  // At escape speed anything bright beside the ship would strobe, so light sources fade as we pass them.
-  if (U.title.w > 0.0 && ((*S).flags & F_YARD) == 0u) { o.emit *= mix(0.12, 1.0, smoothstep(5.0, 20.0, h.T)); }
+  // Escape: light sources ease off a little right beside the ship, so they streak instead of blinding.
+  if (U.title.w > 0.0 && ((*S).flags & F_YARD) == 0u) { o.emit *= mix(0.5, 1.0, smoothstep(3.0, 12.0, h.T)); }
 
   if ((F.flags & 16u) != 0u && kind == K_WALL) { // 4 colors: flat grays, with the fire still burning
     let id = (*S).mats[h.s.wall];
