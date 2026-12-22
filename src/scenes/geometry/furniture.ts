@@ -7,7 +7,7 @@ import { FURNITURE_NAMES, PROPS } from '../../meshes/props.ts';
 import { HALL, hallFrame, hallPoint } from '../../world/hall.ts';
 import { CIRCUIT, distanceAtBar } from '../../world/speed.ts';
 import { BAR } from '../../timeline.ts';
-import { TAU, add, hash, mulB, noise1, xform, ypr } from '../util.ts';
+import { TAU, add, hash, mulB, noise1, smooth, sub, xform, ypr } from '../util.ts';
 import type { Basis } from '../util.ts';
 
 type Name = (typeof FURNITURE_NAMES)[number];
@@ -36,11 +36,11 @@ const STILL: Still[] = [
 const LOOSE: Loose[] = [
   { mesh: 'bathtub', at: 85.15, radius: 9.2, y: 0.2, scale: 1.7, yaw: 0.5, tilt: 0.35, spin: 0.35 },
   { mesh: 'chair', at: 85.35, radius: 14.5, y: 1.4, scale: 1.7, yaw: 1, tilt: 0.7, spin: 0.7 },
-  { mesh: 'piano', at: 85.85, radius: 9.6, y: 0.7, scale: 1.75, yaw: 2.5, tilt: 0.3, spin: 0.22 },
-  { mesh: 'chair', at: 86.0, radius: 15, y: -1.2, scale: 1.7, yaw: 4, tilt: 0.8, spin: -0.8 },
+  { mesh: 'piano', at: 85.95, radius: 15.8, y: 0.9, scale: 1.9, yaw: 0.9, tilt: 0.25, spin: 0.2 },
+  { mesh: 'chair', at: 86.0, radius: 9, y: -1.0, scale: 1.7, yaw: 4, tilt: 0.8, spin: -0.8 },
   { mesh: 'floor_lamp', at: 86.2, radius: 15.5, y: 0.9, scale: 1.6, yaw: 0, tilt: 0.9, spin: 0.5 },
-  { mesh: 'table', at: 86.5, radius: 9.4, y: 0.3, scale: 1.6, yaw: 0.2, tilt: 0.5, spin: -0.35 },
-  { mesh: 'chair', at: 86.6, radius: 12.5, y: 2.4, scale: 1.6, yaw: 2.2, tilt: 0.6, spin: 0.6 },
+  { mesh: 'table', at: 86.6, radius: 15.6, y: 0.5, scale: 1.6, yaw: 0.2, tilt: 0.5, spin: -0.35 },
+  { mesh: 'chair', at: 86.65, radius: 9.2, y: 1.6, scale: 1.6, yaw: 2.2, tilt: 0.6, spin: 0.6 },
 ];
 const SWIRL = (32 * Math.PI) / 180; // radians per second
 
@@ -64,7 +64,12 @@ export function drawFurniture(l: MeshLayer, s: FrameState, k: number, turn: numb
     const basis = mulB(hallFrame(k, angle), mulB(ypr(0, 0, Math.PI), turnBy));
     const lamp = mesh === 'floor_lamp';
     l.push(mesh, { pos, basis, scale, seed: hash(i * 17 + 3), id: i + 5, flags, emit: lamp ? 1 + 0.35 * swell : 1, flash: mesh === 'piano' ? 0.12 * note : 0 });
-    if (lamp) s.lights.push({ pos: add(pos, xform(basis, [0, 0.5 * scale, 0])), range: 15, lum: 3 * (1 + 0.3 * swell), ramp: RAMP.SODIUM });
+    if (lamp) {
+      const at = add(pos, xform(basis, [0, 0.5 * scale, 0]));
+      // A lamp right outside the canopy would bleach the dash, so it dims as we pass.
+      const near = smooth(3, 11, Math.hypot(...sub(at, s.shipPos)));
+      s.lights.push({ pos: at, range: 15, lum: 3 * near * (1 + 0.3 * swell), ramp: RAMP.SODIUM });
+    }
   };
   STILL.forEach((q, i) => put(q.mesh, i, q.turn, q.radius, HALL.HOME_TOP - FOOT[q.mesh] * q.scale, q.scale, ypr(q.yaw, 0)));
   LOOSE.forEach((q, i) => {

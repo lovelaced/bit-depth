@@ -12,12 +12,9 @@ import type { Ctx, Scene } from './context.ts';
 import { addFurniture, drawFurniture } from './geometry/furniture.ts';
 import { addGhost, besidePose, drawGhost } from './geometry/ghost.ts';
 import { ROOM_PALETTES } from './geometry/palettes.ts';
+import { glance } from './geometry/glance.ts';
 import { flyIn } from './inbound.ts';
-import { add, mix, mulB, smooth, smoother, xform, ypr } from './util.ts';
-
-/** The pilot looks out of the side window, then back. Radians to the left. */
-const glanceAt = (bar: number, calm: boolean): number =>
-  (calm ? 0.36 : 0.60) * smoother(74.1, 75.1, bar) * (1 - smoother(77.2, 78.3, bar));
+import { mix, smooth } from './util.ts';
 
 export async function createGeometry(ctx: Ctx): Promise<Scene> {
   const own = new MeshLayer(ctx.gpu);
@@ -53,14 +50,7 @@ export async function createGeometry(ctx: Ctx): Promise<Scene> {
           u[12 + n] = e.vel * Math.exp(-age * 1.1);
           n++;
         }
-        const g = glanceAt(bar, ctx.calm);
-        for (const [c, b] of [[s.cam, bar], [s.prevCam, bar - 1 / 90]] as const) {
-          const a = b === bar ? g : glanceAt(b, ctx.calm);
-          if (a > 0) { // leaning forward brings the window frame out of the way
-            c.pos = add(c.pos, xform(c.basis, [0.27 * a, 0.03 * a, 0.57 * a]));
-            c.basis = mulB(c.basis, ypr(-a, a * 0.16));
-          }
-        }
+        glance(s, bar, ctx.calm);
         if (bar > 73 && bar < 79.5) {
           const snare = L.snare.env(t, 0.14);
           drawGhost(own, s, besidePose(ctx.world, bar, flight, ctx.calm), t, snare);

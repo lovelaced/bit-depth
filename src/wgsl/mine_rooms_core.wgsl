@@ -80,7 +80,8 @@ fn ringMap(si: u32, p: vec3f) -> Surf {
     let k = max(d - 0.55, hd); if (k < r.d) { r.d = k; r.kind = K_GATE; }
   }
   if ((fl & F_HALL_DOOR) != 0u) {
-    let k = max(d0 - 0.5, min(3.85 - abs(p.x), 3.35 - abs(p.y))); if (k < r.d) { r.d = k; r.kind = K_GATE; }
+    let k = max(d0 - 0.5, min(3.85 - abs(p.x), min(3.35 - p.y, p.y + 1.15))); // the sill keeps the water in
+    if (k < r.d) { r.d = k; r.kind = K_GATE; }
   }
   return r;
 }
