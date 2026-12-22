@@ -7,7 +7,7 @@ import type { FrameState } from '../engine/types.ts';
 import { COCKPIT_GLASS } from '../meshes/cockpit.ts';
 import type { CockpitView } from '../meshes/cockpit.ts';
 import { BAR, DURATION } from '../timeline.ts';
-import { leanToGlass } from './seat.ts';
+import { leanToGlass } from './lean.ts';
 
 export const HOME = {
   from: 186.9, // the edge of the glass comes into view

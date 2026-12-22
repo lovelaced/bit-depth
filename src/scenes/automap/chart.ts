@@ -236,7 +236,10 @@ export function buildChart(w: MineWorld): Chart {
     runs: [], tubes: [], joints, rawP: F(3), rawQ: F(4), faceP: F(3), faceQ: F(4), wakeP: F(3), wakeQ: F(4),
     quad: new Float32Array(joints * 8), section: new Float32Array(joints), frames: all, tilt, center, escape: [...w.escape],
   };
-  const setQuad = (j: number, q: Quad) => q.forEach((p, i) => out.quad.set(p, j * 8 + i * 2));
+  // The pillar hall is cut into wedges 21 m wide. The map draws the corridor we fly around the pillar instead.
+  const hall = new Set(mine.pillar);
+  const LANE: Quad = [[-3.5, -3.5], [3.5, -3.5], [3.5, 3.5], [-3.5, 3.5]];
+  const setQuad = (j: number, id: number, q: Quad) => (hall.has(id) ? LANE : q).forEach((p, i) => out.quad.set(p, j * 8 + i * 2));
   let j0 = 0;
   for (const { ids, plan } of chains) {
     const n = ids.length;
@@ -245,7 +248,7 @@ export function buildChart(w: MineWorld): Chart {
     const first = mine.segs[ids[0]];
     out.rawP.set(all[first.id].pos, j0 * 3);
     out.rawQ.set(quatOf(all[first.id].basis), j0 * 4);
-    setQuad(j0, first.entry);
+    setQuad(j0, first.id, first.entry);
     ids.forEach((id, k) => {
       const s = mine.segs[id];
       const f = all[id];
@@ -253,7 +256,7 @@ export function buildChart(w: MineWorld): Chart {
       const j = j0 + k + 1;
       out.rawP.set([f.pos[0] + x[0], f.pos[1] + x[1], f.pos[2] + x[2]], j * 3);
       out.rawQ.set(quatOf(mulB(f.basis, s.exitBasis)), j * 4);
-      setQuad(j, s.exit);
+      setQuad(j, id, s.exit);
       let root = s;
       let depth = 0;
       while (!(root.flags & 128) && root.prev >= 0) { root = mine.segs[root.prev]; depth++; }

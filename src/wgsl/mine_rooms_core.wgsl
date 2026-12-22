@@ -16,7 +16,7 @@ const K_GATE = 49u; const K_ICICLE = 50u; const K_PILASTER = 51u; const K_GUARD 
 const RING_R = 11.936621; const PILLAR_HALF = 4.0; const HALL_HALF = 19.0;
 const WATER_Y = -1.45; const HALL_TOP = 6.5; const HOME_TOP = 4.8; const HOME_LOW = -4.6;
 const LAMP_U = 17.8; const LAMP_Y = 2.7;
-const BOARD_Y = 2.45; // center of the lit sign on the pillar
+const BOARD_Y = 1.62; // center of the lit sign on the pillar
 
 /** x: distance from the pillar's axis toward the outer wall, y: height, z: along the wall, forward positive. */
 fn wedge(p: vec3f) -> vec3f { let a = p.x - RING_R; return vec3f((p.z - a) * 0.70710678, p.y, (a + p.z) * 0.70710678); }

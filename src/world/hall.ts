@@ -88,7 +88,7 @@ export function buildHall(m: Mine): number[] {
     s.lamps = LAMPS[room].map(([u, v, y, lum, ramp]) => ({
       pos: [R + (v - u) * Math.SQRT1_2, y, (u + v) * Math.SQRT1_2] as V3, lum, ramp, flicker: 0,
     }));
-    s.sign = { text: 'you_are_here', wall: 1, along: 0, across: 0 };
+    s.sign = { text: 'you_are_here', wall: 1, along: 0, across: 0, scale: 0.86 };
     return s;
   });
   // The loop closes: after the last corner of the first room comes the frozen room again.

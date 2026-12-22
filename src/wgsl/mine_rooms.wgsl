@@ -38,7 +38,7 @@ fn grid(x: vec2f, n: f32) -> vec2f { return (floor(x * n) + 0.5) / n; }
 /** The painted face of the pillar. x runs left to right as you read it, y up. */
 fn pillarFace(x: f32, y: f32, foot: f32) -> Mat {
   var m = layerMat(M_RIVETED_STEEL, STEEL, RUST, 0.45, vec2f(x, -y) / 8.0, foot);
-  let q = grid(vec2f(x, y + 0.22), 16.0) / 0.76; let a = abs(q);
+  let q = grid(vec2f(x, y + 0.56), 16.0) / 0.62; let a = abs(q);
   if (a.x < 2.35 && a.y < 2.3) { // yellow panel, black number
     let chip = hash21(floor(q * 12.16)); let wear = noise3(vec3f(q * 1.9, 3.0));
     var tone = 0.62 * (0.75 + 0.6 * m.albedo); var ramp = HAZARD;

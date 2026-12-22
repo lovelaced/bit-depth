@@ -16,7 +16,7 @@ import type { CameraPose, FrameState, Layer } from '../../engine/types.ts';
 import { BAR } from '../../timeline.ts';
 import type { Arena } from '../arena/arena.ts';
 import type { Ctx, Scene } from '../context.ts';
-import { leanToGlass } from '../seat.ts';
+import { leanToGlass } from '../lean.ts';
 import { GLASS_GAIN } from './display.ts';
 import type { MapDisplay } from './display.ts';
 import { ShellLayer } from './shell.ts';
