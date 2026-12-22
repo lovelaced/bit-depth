@@ -1,4 +1,4 @@
-// The Keeper's body, the pipes and all loose machinery: rigid plates, one draw.
+// The warship, the reactor's pipes and all torn-off armor: rigid plates, one draw.
 //#include "arena_bind1"
 struct Inst { x: vec4f, y: vec4f, z: vec4f, p: vec4f } // rows of a 3x4 matrix; p: flash, emission scale, visible, heat
 @group(1) @binding(1) var<storage, read> inst: array<Inst>;
@@ -27,29 +27,44 @@ struct VO {
   return o;
 }
 
+// Armor first: one calm plate. Then a second level of detail: a panel line, a hatch, a row of rivets, wear.
 fn plateTex(mat: u32, uv: vec2f, lp: vec3f, id: u32, ramp0: u32, albedo: f32) -> Texel {
   var t = Texel(albedo, ramp0, 0.0, 0u);
   if ((F.flags & (STRIP_TEX | GRAPHIC)) != 0u) { return t; }
-  let g = floor(uv * 32.0); let h = hash21(g + f32(id) * 1.37);
+  let g = floor(uv * 5.0); let h = hash21(g + f32(id) * 1.37); let r1 = hash1u(id * 3u + 1u); let r2 = hash1u(id * 3u + 2u); // 20 cm texels
   switch mat {
-    case 1u: { // wall panel: seams, rivets, stains
-      let q = fract(uv * vec2f(2.0, 2.0) + vec2f(0.0, hash1u(id) * 0.5)) * 16.0; let c = floor(q);
-      t.albedo *= 0.86 + 0.22 * hash21(floor(uv * 2.0) + f32(id)) + (h - 0.5) * 0.12;
-      if (c.x < 1.0 || c.y < 1.0) { t.albedo *= 0.42; } else if (c.x < 2.0 || c.y < 2.0) { t.albedo *= 1.35; }
-      if ((c.x == 3.0 || c.x == 13.0) && (c.y == 3.0 || c.y == 13.0)) { t.albedo *= 1.55; }
-      let s = noise3(vec3f(g * vec2f(0.22, 0.07), f32(id))); if (s > 0.6) { t.ramp = RUST; t.albedo *= 0.8; }
+    case 1u, 2u: {
+      t.albedo *= 0.94 + 0.12 * floor(noise3(vec3f(g * 0.05, f32(id))) * 3.0) / 3.0 + (h - 0.5) * 0.05;
+      let c = floor((g + vec2f(r1, r2) * 40.0) / vec2f(26.0, 22.0)); let q = (g + floor(vec2f(r1, r2) * 40.0)) - c * vec2f(26.0, 22.0); let ch = hash21(c + f32(id) * 2.1);
+      if (q.x < 1.0 || q.y < 1.0) { t.albedo *= 0.42; } else if (q.x < 2.0 || q.y < 2.0) { t.albedo *= 1.28; }
+      else if ((q.x == 4.0 || q.y == 4.0) && fract((q.x + q.y) / 4.0) < 0.2 && ch > 0.4) { t.albedo *= 1.4; } // rivets along the seams
+      if (ch > 0.62) { // a hatch, or a vent
+        let e = q - vec2f(8.0, 7.0); let sz = select(vec2f(10.0, 9.0), vec2f(12.0, 6.0), ch > 0.8);
+        if (e.x >= 0.0 && e.y >= 0.0 && e.x < sz.x && e.y < sz.y) {
+          let edge = e.x < 1.0 || e.y < 1.0 || e.x >= sz.x - 1.0 || e.y >= sz.y - 1.0;
+          if (edge) { t.albedo *= 0.5; } else if (ch > 0.8) { t.albedo *= select(1.1, 0.22, fract(e.y / 2.0) < 0.5); } else { t.albedo *= 1.12; if (abs(e.x - 5.0) < 1.0 && abs(e.y - 4.0) < 1.0) { t.albedo *= 1.35; } }
+        }
+      }
+      if (mat == 2u) { // hazard stripes, worn
+        let s = fract((g.x + g.y) / 14.0) < 0.5; if (noise3(vec3f(g * 0.16, f32(id) + 4.0)) < 0.66) { t.ramp = select(HAZARD, SLATE, s); t.albedo = select(0.72, 0.13, s) * (0.92 + 0.16 * h); }
+      }
+      let wear = noise3(vec3f(g.x * 0.22, g.y * 0.07, f32(id) * 1.3)); if (wear > 0.68) { t.ramp = RUST; t.albedo *= 0.72; }
     }
-    case 2u: { // mine door: hazard frame, two leaves, boss plate
-      let e = min(min(g.x, g.y), min(31.0 - g.x, 31.0 - g.y));
-      t.albedo *= 0.9 + (h - 0.5) * 0.12;
-      if (e < 4.0) { let s = fract((g.x + g.y) / 8.0) < 0.5; t.ramp = select(HAZARD, SLATE, s); t.albedo = select(0.75, 0.12, s); }
-      else if (e < 5.0) { t.albedo *= 0.4; }
-      else { if (abs(g.x - 15.5) < 1.0) { t.albedo *= 0.25; } if (fract(g.y / 9.0) < 0.12) { t.albedo *= 0.5; } if (abs(g.y - 16.0) < 3.0) { t.albedo *= 1.3; } }
-    }
-    case 9u, 10u: { t.albedo *= 0.92 + (h - 0.5) * 0.14; }
+    case 10u: { t.albedo *= 0.92 + 0.14 * hash21(floor(lp.xy * 4.0) + floor(lp.z * 4.0)); }
     default: { let s = noise3(floor(lp * 2.2) + f32(id) * 3.7); t.albedo *= 0.88 + 0.24 * floor(s * 4.0) / 4.0; }
   }
   return t;
+}
+// The targeting lens: a black pupil in rings of ground glass. It narrows when it has us.
+fn lensTex(uv: vec2f, power: f32) -> vec4f { // brightness, glow, ramp, -
+  let r = length(uv); let a = atan2(uv.y, uv.x); let hunt = A.wall.w; let pupil = mix(0.40, 0.20, hunt);
+  if (distance(uv, vec2f(-0.30, 0.34)) < 0.13) { return vec4f(2.4, 0.4, f32(WHITE), 0.0); } // a window's worth of reflection
+  if (r < pupil) { return vec4f(select(0.0, 1.8, r < 0.07) * power, 0.0, f32(TRIM), 0.0); }
+  let fib = 0.55 + 0.45 * step(0.45, noise3(vec3f(cos(a) * 9.0, sin(a) * 9.0, r * 2.0)));
+  if (r < 0.72) { let k = 1.0 - smoothstep(pupil, 0.75, r); return vec4f((0.5 + 1.7 * k) * fib * power, (0.2 + 0.6 * k) * power, select(f32(TRIM), f32(SODIUM), r < mix(pupil, 0.72, 0.45)), 0.0); }
+  let tick = fract(a / TAU * 24.0 + A.misc.x * 0.5) < 0.5;
+  if (r < 0.82) { return vec4f(select(0.05, 0.9, tick) * power, 0.1, f32(HAZARD), 0.0); }
+  return vec4f(0.10, 0.0, f32(STEEL), 0.0);
 }
 
 @fragment fn fs(v: VO, @builtin(front_facing) ff: bool) -> GOut {
@@ -75,11 +90,16 @@ fn plateTex(mat: u32, uv: vec2f, lp: vec3f, id: u32, ramp0: u32, albedo: f32) ->
   // A cold edge from the lamps behind it. This is what cuts the figure out of the dark.
   let rim = pow(1.0 - max(dot(n, lv), 0.0), 3.0) * smoothstep(-0.2, 0.7, dot(n, normalize(vec3f(0.0, 0.45, 1.0)))) * A.misc.w;
   litAdd(&l, rim * 0.7, COLD, 0.5);
-  if (mat == 7u) { l.lum *= 0.16; l.tintLum *= 0.16; }
-  if (mat == 4u || mat == 3u || mat == 5u) { l.lum = 0.0; l.tintLum = 0.0; }
+  if (mat == 7u) { l.lum *= 0.30; l.tintLum *= 0.30; }
+  if (mat == 4u || mat == 3u || mat == 5u || mat == 12u) { l.lum *= 0.15; l.tintLum *= 0.15; }
+  var ramp = t.ramp; var flag = 0u;
+  if (mat == 4u && (F.flags & STRIP_TEX) == 0u) { let q = lensTex(v.uv, v.q.y); emit = q.x; l = Lit(0.0, 0.0, 255u); ramp = u32(q.z); flag = FLAG_NOEDGE; }
+  if (mat == 11u) { emit *= 0.75 + 0.5 * noise3(vec3f(v.lp.xy * 1.7, F.world * 9.0)); if (emit > 1.7) { ramp = WHITE; } } // engines burn unevenly
   if ((F.flags & STRIP_LIGHT) != 0u) { l = Lit(t.albedo * 0.34, 0.0, 255u); }
+  // A fresh blow leaves the edges glowing.
+  if (v.q.w > 0.02) { let e = v.q.w * select(0.35, 1.3, mat == 10u); if (e > l.lum) { ramp = select(TRIM, SODIUM, e > 0.6); l.tintLum = 0.0; } l.lum += e; emit += e * 0.4; }
   l.lum += v.q.x; // hit flash
   var lum = l.lum + emit; var glow = emit;
   if ((F.flags & STRIP_SURF) != 0u || A.extra.w > 0.5) { lum = 0.0; glow = 0.0; }
-  return GOut(vec4f(lum, glow, litWeight(l), dist), vec4u(t.ramp, l.tintRamp & 15u, 0u, 0u), vec4f(octEncode(n), id, 0.0));
+  return GOut(vec4f(lum, glow, litWeight(l), dist), vec4u(ramp, l.tintRamp & 15u, flag, 0u), vec4f(octEncode(n), id, 0.0));
 }

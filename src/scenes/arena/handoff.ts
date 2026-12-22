@@ -29,7 +29,7 @@ export interface Handoff {
   ride(bar: number): { ship: Pose; cam: Pose; speed: number };
 }
 
-export function createHandoff(world: MineWorld, calm = false): Handoff {
+export function createHandoff(world: MineWorld): Handoff {
   const last = world.mine.segs[world.escape[world.escape.length - 1]];
   const E = last.exitBasis;
   // The portal as we meet it: forward points into the mine, against the segment's own exit direction.
@@ -37,10 +37,10 @@ export function createHandoff(world: MineWorld, calm = false): Handoff {
   const rot: Basis = mulB(mouth.basis, invB(ARENA_EXIT.basis));
   const toSeg: Pose = { pos: sub(mouth.pos, xform(rot, ARENA_EXIT.pos)), basis: rot };
   const back = invB(rot);
-  const ref = flightAt(world, START, calm);
+  const ref = flightAt(world, START);
   const toArena = (p: { pos: V3; basis: Basis }): Pose => ({ pos: xform(back, sub(p.pos, toSeg.pos)), basis: mulB(back, p.basis) });
   const at = (bar: number): Pose => {
-    const p = toArena(relate(world, flightAt(world, bar, calm), ref));
+    const p = toArena(relate(world, flightAt(world, bar), ref));
     if (bar >= START) return p;
     // The escape's distance is only defined from bar 152. Run it backwards at the same speed and acceleration.
     const x = START - bar;
@@ -52,7 +52,7 @@ export function createHandoff(world: MineWorld, calm = false): Handoff {
       const here = at(bar);
       if (here.pos[2] < ARENA_EXIT.pos[2]) return { outside: 1, startSeg: last.id, toSeg };
       // Through the portal. The camera moves from segment to segment, so the transform does too.
-      const { ship } = flightAt(world, bar, calm);
+      const { ship } = flightAt(world, bar);
       const r = mulB(ship.basis, invB(here.basis));
       return { outside: 0, startSeg: ship.seg, toSeg: { pos: sub(ship.pos, xform(r, here.pos)), basis: r } };
     },

@@ -10,7 +10,7 @@ import { MeshBuilder, VERTEX_STRIDE } from '../../meshes/mesh.ts';
 import type { Attr, MeshData } from '../../meshes/mesh.ts';
 import { CANOPY, COWL, FIN, GUN, HULL, SHIP_LINES, WING, onWing } from '../../meshes/ship_lines.ts';
 import { cells, wallPoint } from '../arena/cells.ts';
-import { PIPES } from '../arena/keeper.ts';
+import { PIPES } from '../arena/reactor.ts';
 import { GLASS } from './nest.ts';
 
 /** Kinds of line. The shader switches them on and off by kind. */

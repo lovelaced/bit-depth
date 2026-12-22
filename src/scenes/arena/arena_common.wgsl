@@ -2,19 +2,24 @@
 //#include "gbuffer"
 
 struct Arena {
-  core: vec4f,    // radius, brightness, grey 0..1, face eyes 0..1
+  core: vec4f,    // radius, brightness, grey 0..1, unused
   crack: vec4f,   // crack length 0..1, crack width 0..1, reactor shell present 0/1, reactor eye open 0..1
   look: vec4f,    // where the reactor eye looks (xyz), liquid amount
-  wall: vec4f,    // world bar, peel start bar, wall faces 0..1, wall mouths 0..1
+  wall: vec4f,    // world bar, peel start bar, eyes in the rock 0..1, how hard the lens hunts 0..1
   misc: vec4f,    // song bar, hue phase, wall lamp level, backdrop light
   fold: array<vec4f, 3>, // mirror planes: normal, distance (>150 = off)
   pa: vec4f, paF: vec4f, paR: vec4f,   // portal entrance: position + radius, forward + active, right
   pb: vec4f, pbF: vec4f, pbR: vec4f,   // portal exit
   tune: vec4f,    // aperture radius (screen, <0 off), haze, god rays, exit door open 0..1
-  storm: vec4f,   // storm clocks for bars 124,125,126 packed as amounts; w: texel tier count
-  boom: vec4f,    // frozen explosion: center xyz, start bar
+  storm: vec4f,   // mine behind the exit 0/1, number of effects, how much color is being drawn into the cannon 0..1, texel tier step
+  boom: vec4f,    // the great burst of bar 134: center xyz, start bar
   boomK: vec4f,   // core light on surfaces, its color strength, wall darkness, unused
-  extra: vec4f,   // death 0..1, drain 0..1, swarm mode, unused
+  extra: vec4f,   // death 0..1, drain 0..1, swarm mode, flat 0/1
+  muzzle: vec4f,  // the cannon's mouth, start bar of the charge
+  splash: vec4f,  // where the plasma of bar 119 bursts on the wall, bar
+  flash: vec4f,   // the brightest shot right now: position, brightness (0 = none)
+  flashK: vec4f,  // its ramp, how pure its color is
+  body: array<vec4f, 24>, // twelve capsules standing in for the warship: end + radius, end + radius
 }
 // `A` is declared by arena_bind1.wgsl or arena_bind2.wgsl, depending on which group is free.
 
@@ -153,6 +158,22 @@ fn arenaLit(p: vec3f, n: vec3f, v: vec3f, albedo: f32, gloss: f32) -> Lit {
   return l;
 }
 
+// The brightest shot in the room, with the warship's shadow. Added to walls only.
+fn shotLight(p: vec3f, n: vec3f, l: ptr<function, Lit>, albedo: f32) {
+  if (A.flash.w <= 0.0 || (F.flags & STRIP_LIGHT) != 0u) { return; }
+  let e = A.flash.xyz - p; let d2 = dot(e, e); let d = sqrt(d2); let nl = dot(n, e) / d; if (nl <= 0.0) { return; }
+  let power = min(A.flash.w / (300.0 + d2), 5.0) * nl * albedo; if (power < 0.004) { return; }
+  let r = e / d;
+  for (var i = 0u; i < 12u; i++) {
+    let a = A.body[i * 2u]; let b = A.body[i * 2u + 1u]; if (a.w <= 0.0) { continue; }
+    // Nearest points of the ray to the lamp and of the capsule's axis.
+    let u = b.xyz - a.xyz; let w0 = p - a.xyz; let uu = dot(u, u); let ur = dot(u, r); let rw = dot(r, w0); let uw = dot(u, w0); let den = uu - ur * ur;
+    var h = saturate(select((uw - ur * rw) / den, 0.0, den < 1e-3)); let s = clamp(h * ur - rw, 0.0, d); h = saturate((uw + s * ur) / uu);
+    let g = p + r * s - a.xyz - u * h; let rad = mix(a.w, b.w, h); if (dot(g, g) < rad * rad && s < d - rad * 1.02) { return; }
+  }
+  litAdd(l, power, u32(A.flashK.x), A.flashK.y);
+}
+
 // ---- Space folding and portals ------------------------------------------------------------------
 fn foldSpace(p0: vec3f) -> vec3f {
   var p = p0;
@@ -160,9 +181,9 @@ fn foldSpace(p0: vec3f) -> vec3f {
   return p;
 }
 
-// Where the Keeper's face comes up through the rock. The first few sit where the camera looks.
-const FACES = 12u;
-fn faceDirN(i: u32) -> vec3f {
+// Where eyes open in the rock. The first is where the plasma hits; the rest open outward from it.
+const EYE_COUNT = 12u;
+fn eyeDirN(i: u32) -> vec3f {
   let f = array<vec3f, 12>(
     vec3f(0.02, -0.30, -0.95), vec3f(0.68, -0.26, -0.68), vec3f(-0.68, -0.22, -0.70), vec3f(0.02, -0.88, -0.48),
     vec3f(0.42, 0.46, -0.78), vec3f(-0.44, 0.48, -0.76), vec3f(0.97, -0.20, 0.14), vec3f(-0.95, -0.28, 0.10),

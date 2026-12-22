@@ -1,39 +1,45 @@
-// Scenes 5 and 6, bars 96 to 151: the reactor, the Palette Keeper, and the way out.
+// Scenes 5 and 6, bars 96 to 151: the reactor, the warship, and the way out.
 import type { Gpu } from '../../gpu/device.ts';
 import { shader } from '../../gpu/shader.ts';
 import { IndexedRenderer } from '../../engine/indexed.ts';
-import { TAU, add, clamp, hash, mix, mul, noise1, norm, smooth, smoother, sub, xform } from '../../engine/math.ts';
+import { add, clamp, hash, lookAt, mix, mul, noise1, norm, smooth, smoother, sub, xform } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import { MeshLayer } from '../../engine/meshlayer.ts';
-import { PALETTES, cycleRamps, mixPalettes } from '../../engine/palettes.ts';
+import { PALETTES, cycleRamps, invertPalette, mixPalettes } from '../../engine/palettes.ts';
 import type { Palette } from '../../engine/palettes.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import { Shared } from '../../engine/shared.ts';
 import { DEPTH_FORMAT, DEPTH_STATE, GBUFFER_TARGETS, VOLUME_TARGETS } from '../../engine/types.ts';
 import type { FrameState, Layer, LightDef } from '../../engine/types.ts';
 import { CockpitLayer } from '../../meshes/cockpit.ts';
-import { MeshBuilder, VERTEX_LAYOUT } from '../../meshes/mesh.ts';
+import { VERTEX_LAYOUT } from '../../meshes/mesh.ts';
 import { buildFlame, buildMissile } from '../../meshes/missile.ts';
 import { DEBRIS_NAMES, PROPS } from '../../meshes/props.ts';
 import { SHIP, buildPlume, buildShip } from '../../meshes/ship.ts';
 import { BAR } from '../../timeline.ts';
-import { PEEL, peelSlot } from './cells.ts';
-import {
-  BLASTS, JAW, MISSILE_COUNT, PORTALS, RIBS, camera, cameraSpace, inCockpit, missile, missileFire, missileHit,
-  shipDamage, shipPose, throughPortal, worldBar,
-} from './choreo.ts';
+import { volleyRamp, bolts, ballAt, balls, beamAt, boltAt, burn, burstBall, burstRadius, bursts, homerPos, homers, impacts, stains } from './arsenal.ts';
+import { camera, cameraSpace, inCockpit } from './camera.ts';
+import { CELLS, PEEL, cells, peelSlot } from './cells.ts';
+import { FX_FLOATS, FX_MAX, Fx } from './fx.ts';
+import { CASTERS, Casters, between } from './casters.ts';
+import { BONE } from './hull.ts';
+import type { Plate } from './hull.ts';
 import { EXIT_OPEN, createHandoff, escapePalette } from './handoff.ts';
 import type { MineView } from './handoff.ts';
-import { BONE, buildKeeper } from './keeper.ts';
-import type { Plate } from './keeper.ts';
 import { PHASE_PALETTES as K } from './palettes.ts';
 import { PLATE_FLOATS, PlateRig } from './plates.ts';
+import {
+  BLASTS, MEET, MISSILE_COUNT, PORTALS, SHOT_DOWN, foldPlanes, missile, shipDamage, shipPose, throughPortal, worldBar,
+} from './stage.ts';
+import type { Portal } from './stage.ts';
+import { CHARGE, GILL, IRIS, SLAM, VOLLEYS, cannonMouth, gunMuzzle, lidsOpen } from './stance.ts';
 import { slerpB } from './tracks.ts';
+import { buildWarship } from './warship.ts';
 import { buildMine } from '../../world/route.ts';
 import { GLASS_GAIN } from '../automap/display.ts';
 import type { MineWorld } from '../../world/route.ts';
 
-export { ARENA_EXIT, arenaWorld } from './choreo.ts';
+export { ARENA_EXIT, arenaWorld } from './stage.ts';
 export { EXIT_OPEN } from './handoff.ts';
 
 export interface ArenaDeps {
@@ -46,7 +52,6 @@ export interface ArenaDeps {
   world?: MineWorld;
   /** True when the mine is drawn behind the exit portal from EXIT_OPEN on. Otherwise a plain tunnel stands in. */
   mineBehindExit?: boolean;
-  calm?: boolean;
 }
 export interface Arena {
   layers(t: number): Layer[];
@@ -57,29 +62,37 @@ export interface Arena {
 }
 
 /** Lab switches. Always off in the demo. */
-export const arenaDebug = { flat: false, noSwarm: false, noOrbit: false };
+export const arenaDebug = { flat: false, noSwarm: false };
 
-const SAMPLES = 65536;
 const TEXELS = 1 << 20;
 const PEEL_START = 104.0;
-const ARENA_FLOATS = 88;
+const ARENA_FLOATS = 92 + CASTERS * 8;
+const MARKS_PER_CELL = 12;
+const BURN_AT = 1024; // where the beam's line starts in the marks buffer
 
 /** Shockwave start bars and the palette each one leaves behind. */
 const WAVES: readonly { bar: number; pal: Palette }[] = [
-  { bar: 104.5, pal: K.keeperEmber },
-  { bar: 108, pal: K.keeperToxic },
-  { bar: 110, pal: K.keeperRose },
-  { bar: 112, pal: K.keeperGold },
-  { bar: 114, pal: K.keeperIce },
+  { bar: 104.5, pal: K.warshipEmber },
+  { bar: 108, pal: K.warshipToxic },
+  { bar: 110, pal: K.warshipRose },
+  { bar: 112, pal: K.warshipGold },
+  { bar: 114, pal: K.warshipIce },
 ];
 const WAVE_SPEED = 88; // meters per bar: reaches the ship on bar 105
 
+/** The hits that turn the whole palette inside out: song bar, how long, and what is seen (1 inverted, 2 white). */
+const SLAMS: readonly (readonly [number, number, 1 | 2])[] = [
+  [104, 0.03, 1], [105, 0.02, 1], [105.5 + SLAM, 0.02, 1], [106 + SLAM, 0.02, 1], [106.5 + SLAM, 0.02, 1], [107, 0.03, 1], [SHOT_DOWN, 0.012, 1],
+  [113, 0.045, 1], [115.5, 0.04, 1], [119, 0.02, 1], [119.75, 0.05, 2], [126.75, 0.045, 1], [127.5, 0.035, 1], [131, 0.02, 1], [133.25, 0.02, 1],
+  [134, 0.05, 2], [134.06, 0.03, 1], [138, 0.05, 1], [138.5, 0.02, 1], [139, 0.03, 1], [139.25, 0.02, 1], [150, 0.05, 2], [150.05, 0.04, 1],
+];
+
 export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): Promise<Arena> {
   const d = gpu.device;
-  const step = deps.quality === 'low' ? 4 : deps.quality === 'medium' ? 2 : 1;
+  const step = deps.quality === 'low' ? 8 : deps.quality === 'medium' ? 4 : 2;
   const count = TEXELS / step;
 
-  const rig = new PlateRig(buildKeeper());
+  const rig = new PlateRig(buildWarship());
   const { mesh } = rig;
   const VB = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
   const SB = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
@@ -88,13 +101,18 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     if (data) gpu.queue.writeBuffer(b, 0, data);
     return b;
   };
-  const vb = buf('keeper', mesh.vertices.byteLength, VB, mesh.vertices);
-  const ib = buf('keeper plate ids', mesh.plateIds.byteLength, VB, mesh.plateIds as Uint32Array<ArrayBuffer>);
-  const instBuf = buf('keeper plates', rig.out.byteLength, SB);
+  const vb = buf('warship', mesh.vertices.byteLength, VB, mesh.vertices);
+  const ib = buf('warship plate ids', mesh.plateIds.byteLength, VB, mesh.plateIds as Uint32Array<ArrayBuffer>);
+  const instBuf = buf('warship plates', rig.out.byteLength, SB);
   const uni = buf('arena', ARENA_FLOATS * 4, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const slotBuf = buf('peel slots', 384 * 4, SB, peelSlot as Int32Array<ArrayBuffer>);
   const cellBuf = buf('peel cells', 256 * 4, SB, Uint32Array.from(PEEL));
-  const sampleBuf = buf('body samples', SAMPLES * 32, SB, rig.samples(SAMPLES));
+  const fx = new Fx();
+  const casters = new Casters(mesh);
+  const fxBuf = buf('effects', FX_MAX * FX_FLOATS * 4, SB);
+  const marks = markBuffers();
+  const markBuf = buf('marks', marks.data.byteLength, SB, marks.data);
+  const markCellBuf = buf('marks per panel', marks.lists.byteLength, SB, marks.lists);
   const sparkBuf = buf('texels', count * 16, GPUBufferUsage.STORAGE);
 
   const V = GPUShaderStage.VERTEX, FR = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
@@ -105,19 +123,20 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     return { layout, group: d.createBindGroup({ layout, entries: res.map((buffer, i) => ({ binding: entries[i].binding, resource: { buffer } })) }) };
   };
   const gPlates = mk([un(V | FR), ro(1, V)], [uni, instBuf]);
-  const gWalls = mk([un(FR), ro(1, FR)], [uni, slotBuf]);
+  const gWalls = mk([un(FR), ro(1, FR), ro(2, FR), ro(3, FR)], [uni, slotBuf, markBuf, markCellBuf]);
+  const gFx = mk([un(V | FR), ro(1, V)], [uni, fxBuf]);
   const gVol = mk([un(FR)], [uni]);
-  const gSwarm = mk([un(C), ro(1, C), ro(2, C), ro(3, C), { binding: 4, visibility: C, buffer: { type: 'storage' } }], [uni, instBuf, sampleBuf, cellBuf, sparkBuf]);
+  const gSwarm = mk([un(C), ro(1, C), { binding: 2, visibility: C, buffer: { type: 'storage' } }], [uni, cellBuf, sparkBuf]);
   const gSparks = mk([ro(0, V)], [sparkBuf]);
   const L0 = Shared.layout(gpu);
   const pl = (...l: GPUBindGroupLayout[]) => d.createPipelineLayout({ bindGroupLayouts: [L0, ...l] });
-  const [mPlates, mWalls, mVol, mSwarm, mSparks, mIris] = await Promise.all(
-    ['arena_plates', 'arena_walls', 'arena_volume', 'arena_swarm', 'arena_sparks', 'arena_iris'].map((n) => shader(gpu, n)),
+  const [mPlates, mWalls, mVol, mSwarm, mSparks, mIris, mFx] = await Promise.all(
+    ['arena_plates', 'arena_walls', 'arena_volume', 'arena_swarm', 'arena_sparks', 'arena_iris', 'arena_fx'].map((n) => shader(gpu, n)),
   );
   const plateLayout: GPUVertexBufferLayout = { arrayStride: 4, attributes: [{ shaderLocation: 5, offset: 0, format: 'uint32' }] };
-  const [pPlates, pWalls, pVol, pSparks, pIris, pSwarm] = await Promise.all([
+  const [pPlates, pWalls, pVol, pSparks, pIris, pSwarm, pFx] = await Promise.all([
     d.createRenderPipelineAsync({
-      label: 'keeper', layout: pl(gPlates.layout), vertex: { module: mPlates, buffers: [VERTEX_LAYOUT, plateLayout] },
+      label: 'warship', layout: pl(gPlates.layout), vertex: { module: mPlates, buffers: [VERTEX_LAYOUT, plateLayout] },
       fragment: { module: mPlates, targets: GBUFFER_TARGETS }, depthStencil: DEPTH_STATE,
     }),
     d.createRenderPipelineAsync({
@@ -136,16 +155,20 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       depthStencil: { format: DEPTH_FORMAT, depthCompare: 'always', depthWriteEnabled: true },
     }),
     d.createComputePipelineAsync({ label: 'swarm', layout: pl(gSwarm.layout), compute: { module: mSwarm } }),
+    d.createRenderPipelineAsync({
+      label: 'effects', layout: pl(gFx.layout), vertex: { module: mFx }, fragment: { module: mFx, targets: GBUFFER_TARGETS },
+      depthStencil: DEPTH_STATE, primitive: { topology: 'triangle-strip' },
+    }),
   ]);
 
-  // Everything that is not the Keeper: ship, missiles, fire, junk.
+  // Everything that is a mesh but not the warship: our ship, missiles, junk.
   const props = new MeshLayer(gpu);
-  props.add('ship', buildShip(), 2).add('plume', buildPlume(), 4).add('missile', buildMissile(), 8).add('flame', buildFlame(), 12).add('puff', buildPuff(), 220);
+  props.add('ship', buildShip(), 2).add('plume', buildPlume(), 4).add('missile', buildMissile(), 72).add('flame', buildFlame(), 72);
   for (const n of DEBRIS_NAMES) props.add(n, PROPS[n].build(), 24);
   await props.build();
   const cockpit = deps.cockpit ?? (deps.display ? await CockpitLayer.create(gpu, deps.display) : null);
 
-  const hand = createHandoff(deps.world ?? buildMine(), deps.calm);
+  const hand = createHandoff(deps.world ?? buildMine());
   /** Hull and pilot's eye. During bar 151 both slide onto the escape's flight path. */
   const seatAt = (b: number): { hull: { pos: V3; basis: Basis }; eye: V3; rail: number; turn: number } => {
     const own = shipPose(worldBar(b));
@@ -179,23 +202,25 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
   const emitOf = (b: number, w: number) => (p: Plate): number => {
     if (p.kind === 'pipe') return w < 104 ? smooth(95.8, 96.6, b) * (0.75 + 0.25 * Math.sin(b * 2 + p.k)) : Math.exp(-(w - 104) * 2.2) * 1.2;
     if (p.kind === 'shell') return 1.1 * Math.exp(-(w - 104) * 0.8);
-    if (p.bone === BONE.EYE_L || p.bone === BONE.EYE_R) {
-      const on = smooth(106.5, 107.02, w) * (1 - smooth(150.4, 151.5, w));
-      const hurt = p.bone === BONE.EYE_R && w > 127.5 ? 0.35 + 0.35 * Math.round(hash(Math.floor(b * 8)) * 0.8) : 1;
-      return on * hurt * (1 + 0.5 * JAW.at(w)) * (w > 142 && w < 150 ? 0.8 : 1);
+    if (p.mod === 'eye') return smooth(106.9, 107.02, w) * (1 - smooth(150.4, 151.5, w)) * (w > 127.5 && w < 128.3 ? 0.4 + 0.6 * Math.round(hash(Math.floor(b * 16))) : 1);
+    const alive = smooth(p.lock, p.lock + 0.2, w) * (1 - smooth(150, 150.4, w));
+    if (p.bone >= BONE.GUN && p.bone < BONE.FIN) { // the bores glow while the gun works
+      const g = (p.bone - BONE.GUN) >> 1;
+      let k = 0.12;
+      for (const v of VOLLEYS) if (v.guns.includes(g) && w >= v.w - 0.02 && w < v.w + 0.25) k = Math.max(k, 1.8 * Math.exp(-Math.max(0, w - v.w) * 12));
+      return alive * k;
     }
-    const lit = smooth(105.5, 107, w) * (1 - smooth(142, 142.4, b)) + smooth(150, 150.1, b) * (1 - smooth(150.4, 151.2, b));
-    if (p.bone === BONE.SHIELD) return Math.max(lit, 0) * (0.8 + 0.5 * Math.max(0, Math.sin(b * TAU * 0.5 + p.k)));
-    return Math.max(0.25, lit);
+    if (p.mod === 'pod' || p.mod === 'rackL') return alive * (0.15 + 1.1 * GILL.at(w));
+    if (p.mod === 'cannon') return alive * (0.25 + 1.4 * CHARGE.at(w));
+    if (p.mod === 'engine') return alive * (0.75 + 0.35 * noise1(w * 20, p.k) + 0.5 * smooth(106.95, 107.05, w) * (1 - smooth(107.3, 108, w))) * (w > 139.8 && p.k % 2 ? 0.25 : 1);
+    return alive * (w > 140 ? 0.5 : 1); // lamps
   };
-  const flashOf = (w: number) => (bone: number): number => {
+  const flashOf = (w: number) => (_: Plate, at: V3): number => {
     let f = 0;
     for (const x of BLASTS) {
       const s = (w - x.bar) * BAR;
-      if (s < 0 || s > 1) continue;
-      const near = x.bar === 115.5 ? (bone === BONE.BODY || bone === BONE.ARM || bone === BONE.HEAD ? 1 : 0.2)
-        : x.bar === 127.5 ? (bone === BONE.HEAD || bone === BONE.JAW ? 1 : 0.15) : x.bar === 134 ? (bone === BONE.SHIELD ? 1 : 0.35) : x.bar === 150 ? 0.7 : 0;
-      f += near * 0.55 * Math.exp(-s * 9);
+      if (s < 0 || s > 0.6 || x.bar === 103) continue;
+      f += (0.9 * Math.exp(-s * 9)) / (1 + (Math.hypot(...sub(at, x.pos)) / (5 + 2.2 * x.size)) ** 2);
     }
     return f;
   };
@@ -213,7 +238,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       : 6;
     const wavePulse = Math.max(0, ...WAVES.map((x) => (b >= x.bar ? Math.exp(-(b - x.bar) * 3) : 0)));
     const coreB = hatch
-      ? 0.95 + 0.7 * wavePulse + 0.35 * RIBS.at(w) + 0.25 * beat + (b > 144 && b < 150 ? 0.5 : 0) + 0.25 * Math.exp(-Math.max(0, w - 104) * 3)
+      ? 0.95 + 0.7 * wavePulse + 0.35 * IRIS.at(w) * smooth(145, 145.5, b) + 0.25 * beat + 0.35 * CHARGE.at(w) + (b > 144 && b < 150 ? 0.5 : 0) + 0.25 * Math.exp(-Math.max(0, w - 104) * 3)
       : 0.92 * smooth(95.6, 96.6, b) * (1 - 0.35 * smooth(103.0, 103.1, b));
     const strip = b >= 142 && b < 150 ? 0.4 : 1;
     // Emptied, the core caves in just before the ship flies through where it was.
@@ -224,18 +249,14 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const look = norm([dart, 0.02, -1]);
     const liquid = smooth(116, 119, b) * (1 - smooth(127.9, 128.6, b));
     a.set([look[0], look[1], look[2], liquid], 8);
-    const faces = smoother(119.9, 121.6, b) * (1 - smooth(127.6, 128.3, b));
-    const breath = Math.max(...[124, 125, 126].map((k) => smooth(k - 0.18, k + 0.05, b) * (1 - smooth(k + 0.55, k + 0.9, b))));
-    a.set([w, PEEL_START, faces, faces * Math.max(0.12, breath)], 12);
+    const eyes = smooth(119.95, 120.05, b) * (1 - smooth(127.25, 127.3, b));
+    const hunt = smooth(107, 107.4, b) * lidsOpen(w) * (1 - smooth(116, 116.3, b)) + smooth(119.9, 121, b);
+    a.set([w, PEEL_START, eyes, Math.min(1, hunt)], 12);
     const lamps = b < 104 ? 0.10 * smooth(96, 97, b) : mix(0.1, 0.85, smooth(104.6, 107, b)) * strip;
     const back = b < 104 ? 0 : smooth(105.2, 107, b) * (b > 142 && b < 150 ? 0 : 1) * (1 - smooth(150.9, 151.5, b));
     a.set([b, b * 0.55, lamps, back], 16);
-    // Three mirror planes sweep in and fold the room shut around the Keeper.
-    const planes: readonly [V3, number, number][] = [[norm([0.82, 0.35, 0.28]), 128, 57], [norm([-0.62, 0.62, 0.42]), 130, 52], [norm([0.15, -0.9, 0.4]), 132, 47]];
-    planes.forEach(([n, at, dist], i) => {
-      const k = foldEase(b - at) * (1 - smooth(134.32, 135.4, w)); // the blast on bar 138 throws the room open again
-      a.set([n[0], n[1], n[2], k <= 0.001 ? 1000 : mix(104, dist, k)], 20 + i * 4);
-    });
+    // The room folds shut around the warship.
+    foldPlanes(b, w).forEach(({ n, d: dist }, i) => a.set([n[0], n[1], n[2], dist], 20 + i * 4));
     const sp = cameraSpace(b);
     const p = b > 128.55 && sp < PORTALS.length && b > PORTALS[sp].open && b < PORTALS[sp].close + 0.4 ? PORTALS[sp] : null;
     if (p) {
@@ -245,10 +266,18 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const ap = b < 119.98 || b > 121 ? -1 : mix(0.13, 2.3, smoother(120.0, 120.42, b));
     const haze = b < 104 ? 1.3 : b < 134 ? 1.0 : b < 142 ? 0.55 : b < 144 ? 1.0 : b < 150 ? 0.16 : 1.1;
     a.set([ap, haze * smooth(95.9, 96.8, b) * (1 - smooth(151.2, 151.8, b)), b < 104 ? 1 : 0.45, smooth(150.4, 151.2, b)], 56);
-    a.set([deps.mineBehindExit && b >= EXIT_OPEN ? 1 : 0, 0, 0, step], 60);
-    a.set([-24, 2, -13, 134], 64);
+    const charge = balls.find((x) => w > x.charge - 0.2 && w < x.w + 0.05);
+    a.set([deps.mineBehindExit && b >= EXIT_OPEN ? 1 : 0, fx.count, charge ? charge.w - charge.charge : 0, step], 60);
+    a.set([...MEET, 134], 64);
+    a.set([...cannonMouth(charge ? w : 134), charge ? charge.charge : 134], 76);
+    a.set([...balls[0].to, balls[0].end], 80);
     a.set([hatch ? 1.0 : 1.25, hatch ? 0.85 : 1, hatch ? mix(1, 0.5, smooth(104.5, 106.5, b)) : 1, smooth(104.2, 105, b)], 68);
     a.set([smooth(150, 151.5, w), smooth(150.25, 152, w), b >= 104 && b < 151.8 ? 1 : 0, arenaDebug.flat ? 1 : 0], 72);
+    const shot = brightestShot(w);
+    if (shot && (b < 142 || b >= 150)) {
+      a.set([...shot.pos, shot.lum, shot.ramp, shot.pure], 84);
+      a.set(casters.fill(w), 92);
+    }
     gpu.queue.writeBuffer(uni, 0, a);
   };
 
@@ -267,12 +296,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       for (const e of SHIP.engines) props.push('plume', { pos: add(s.pos, xform(s.basis, e)), basis: s.basis, scale: [0.42, 0.42, 2.2 * thrust], emit: 1.4 });
       if (portal && b > portal.open + 0.3) { // the same ship, if it can be seen through the hole
         const g = throughPortal(portal, s);
-        const n = portal.a.basis.f;
-        const v = sub(g.pos, f.cam.pos);
-        const along = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
-        const o = sub(portal.a.pos, f.cam.pos);
-        const q = (o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) / along;
-        if (q > 0 && q < 1 && Math.hypot(...sub(mul(v, q), o)) < portal.radius * 0.97) {
+        if (seenThrough(portal, g.pos, f.cam.pos)) {
           props.push('ship', { ...g, damage: shipDamage(w), emit: 1 });
           for (const e of SHIP.engines) props.push('plume', { pos: add(g.pos, xform(g.basis, e)), basis: g.basis, scale: [0.42, 0.42, 2.2 * thrust], emit: 1.4 });
         }
@@ -296,32 +320,26 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       const long = size * 2.6 * (1 + 0.2 * noise1(b * 14, i));
       props.push('flame', { pos: root, basis: pose.basis, scale: [size * 1.6, size * 1.6, long / (1 + (at * at * long) / (0.3 * away))], emit: 1.2 });
     }
-    // Fireballs: chunky puffs that burn from white through orange to soot.
-    let k = 0;
-    for (const x of BLASTS) {
-      const sec = (w - x.bar) * BAR;
-      if (sec < 0 || sec > 2.4) continue;
-      const n = x.bar === 134 ? 14 : Math.min(60, Math.round(10 + x.size * 8));
-      for (let i = 0; i < n; i++) {
-        const h = (q: number) => hash(i * 13 + q + Math.round(x.bar * 8) * 101);
-        const life = 0.35 + 0.9 * h(1) + 0.08 * x.size;
-        const at0 = h(2) * 0.14;
-        const age = (sec - at0) / life;
-        if (age < 0 || age > 1) continue;
-        const dir = norm([h(3) - 0.5, h(4) - 0.5, h(5) - 0.5]);
-        const run = x.size * (0.5 + 2.6 * h(6)) * (1 - Math.exp(-sec * 5));
-        // Never let a puff sit on the lens, and keep the paint splash of bar 134 clear.
-        const at: V3 = add(x.pos, mul(dir, run * (x.bar === 134 ? 0.5 : 1)));
-        const size = x.size * (0.35 + 0.75 * h(7)) * Math.pow(age, 0.35) * (1 - age * age) * (x.bar === 134 ? 0.34 : 1) * smooth(5, 19, Math.hypot(...sub(at, f.cam.pos)));
-        const hot = age < 0.16 ? RAMP.WHITE : age < 0.5 ? RAMP.SODIUM : age < 0.78 ? RAMP.TRIM : RAMP.RUST;
-        props.push('puff', { pos: at, scale: Math.max(0.01, size), ramp: hot, emit: Math.max(0.05, 1.9 * (1 - age) ** 1.4), id: 200 + (k++ % 50), basis: { r: [1, 0, 0], u: [0, Math.cos(i), Math.sin(i)], f: [0, -Math.sin(i), Math.cos(i)] } });
+    for (const m of homers) {
+      if (w <= m.w || w >= m.end) continue;
+      const pos = homerPos(m, w);
+      const f0 = sub(homerPos(m, w + 0.004), homerPos(m, w - 0.004));
+      let pose = { pos, basis: lookAt([0, 0, 0], norm(f0)) };
+      const near = Math.hypot(...sub(pos, f.cam.pos));
+      if (near < 2.5) continue;
+      if (portal) {
+        const g = throughPortal(portal, pose);
+        if (seenThrough(portal, g.pos, f.cam.pos)) pose = g;
       }
+      const grow = smooth(0, 0.04, w - m.w);
+      props.push('missile', { ...pose, scale: 2.3 * grow, emit: 1, ramp: undefined });
+      props.push('flame', { pos: add(pose.pos, mul(pose.basis.f, -1.5)), basis: pose.basis, scale: [2.3 * grow, 2.3 * grow, 3.4 * grow], emit: 1.3, ramp: m.ramp });
     }
     // Junk thrown by the blasts, chunky and close to the lens.
     for (const x of BLASTS) {
       const sec = (w - x.bar) * BAR;
       if (sec < 0 || sec > 9 || x.bar === 103) continue;
-      const n = Math.round(5 + x.size * 4);
+      const n = Math.min(20, Math.round(3 + x.size * 3));
       for (let i = 0; i < n; i++) {
         const h = (q: number) => hash(i * 17 + q + Math.round(x.bar * 8) * 211);
         const dir = norm([h(1) - 0.5, h(2) - 0.5, h(3) - 0.62]);
@@ -337,11 +355,15 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     }
   };
 
+  /** When the swarm has work to do, in song bars. */
+  const swarming = (b: number): boolean => !arenaDebug.noSwarm && ((b >= 104 && b < 108) || (b >= 115.85 && b < 121.1) || (b >= 131.85 && b < 141) || (b >= 142 && b < 143.05) || (b >= 150 && b < 152));
   const main: Layer = {
     prepare(enc, f) {
       const w = worldBar(f.bar);
+      fx.fill(f.bar, w, f.cam.pos, cameraSpace(f.bar));
+      if (fx.count) gpu.queue.writeBuffer(fxBuf, 0, fx.data, 0, fx.count * FX_FLOATS);
       writeArena(f);
-      rig.update(w, flashOf(w), emitOf(f.bar, w), arenaDebug.noOrbit, f.cam.pos);
+      rig.update(w, flashOf(w), emitOf(f.bar, w), f.cam.pos);
       gpu.queue.writeBuffer(instBuf, 0, rig.out);
       placeProps(f);
       props.prepare();
@@ -349,7 +371,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         seatCockpit(f.bar);
         if (seated(f)) cockpit.prepare();
       }
-      if (f.bar >= 104 && f.bar < 152) {
+      if (swarming(f.bar)) {
         const pass = enc.beginComputePass({ label: 'swarm' });
         pass.setPipeline(pSwarm);
         pass.setBindGroup(0, _shared.group);
@@ -370,7 +392,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       pass.draw(mesh.count, portal ? 2 : 1);
       props.draw(pass, f);
       if (cockpit && seated(f)) cockpit.draw(pass, f);
-      if (!arenaDebug.noSwarm && b >= 104 && b < 152 && !(b >= 141.9 && b < 149.95)) {
+      if (swarming(b)) {
         pass.setPipeline(pSparks);
         pass.setBindGroup(1, gSparks.group);
         pass.draw(4, count);
@@ -378,6 +400,11 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       pass.setPipeline(pWalls);
       pass.setBindGroup(1, gWalls.group);
       pass.draw(3);
+      if (fx.count && b >= 103 && b < 152) {
+        pass.setPipeline(pFx);
+        pass.setBindGroup(1, gFx.group);
+        pass.draw(4, fx.count * (portal ? 2 : 1));
+      }
       if (b >= 119.98 && b < 120.5) {
         pass.setPipeline(pIris);
         pass.setBindGroup(1, gVol.group);
@@ -446,8 +473,8 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       }
       if (b >= 104.4 && lit) {
         const on = smooth(104.8, 107, b) * (1 - smooth(151.4, 151.95, b)); // the room goes dark as we leave it
-        // Two high lamps behind the Keeper for its outline, one soft low key in front for its face.
-        // While its faces are in the rock, the front lamps step down and one lamp rakes the wall from the side.
+        // Two high lamps behind the warship for its outline, a soft low key in front.
+        // While we look out of its lens, the front lamps step down and one lamp rakes the wall from the side.
         const rake = smooth(119.9, 120.4, b) * (1 - smooth(127, 128, b));
         const front = 1 - 0.8 * rake;
         if (rake > 0) {
@@ -465,9 +492,10 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         const m = missile(i, w);
         if (m.alive) L.push({ pos: add(m.pos, mul(m.basis.f, -2)), range: 26, lum: 5, ramp: RAMP.SODIUM });
       }
+      if (lit) weaponLights(L, w, c.pos);
       for (const x of BLASTS) {
         const sec = (w - x.bar) * BAR;
-        if (sec >= 0 && sec < 1.6) L.push({ pos: add(x.pos, [0, 0, -4]), range: 40 + x.size * 14, lum: 34 * x.size * Math.exp(-sec * 3.2), ramp: RAMP.SODIUM });
+        if (sec >= 0 && sec < 1.6) L.push({ pos: add(x.pos, [0, 0, -4]), range: 50 + x.size * 20, lum: 90 * x.size * Math.exp(-sec * 3.4), ramp: RAMP.SODIUM });
       }
       f.lights = L;
 
@@ -487,24 +515,25 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         P.b.set(next);
         if (radius > 215) { P.a.set(next); radius = -1; }
       } else if (b >= 116 && b < 120) {
-        mixPalettes(P.a, K.keeperIce, K.keeperLiquid, smooth(116, 117, b));
+        mixPalettes(P.a, K.warshipIce, K.warshipLiquid, smooth(116, 117, b));
         P.b.set(P.a);
       } else if (b >= 120 && b < 124) {
-        mixPalettes(P.a, K.keeperSight, K.keeperLiquid, smooth(123.7, 124.2, b));
+        P.a.set(K.warshipSight);
         P.b.set(P.a);
       } else if (b >= 124 && b < 128) {
-        P.a.set(K.keeperLiquid);
+        // Hard cuts: the hunt, bullet time, and the shot back.
+        P.a.set(b < 126.25 ? K.warshipHunt : b < 126.75 ? K.warshipStill : K.warshipEmber);
         P.b.set(P.a);
       } else if (b >= 128 && b < 134) {
-        mixPalettes(P.a, K.keeperLiquid, K.keeperFold, smooth(128, 128.5, b));
+        mixPalettes(P.a, K.warshipEmber, K.warshipFold, smooth(128, 128.5, b));
         P.b.set(P.a);
       } else if (b >= 134 && b < 140) {
-        P.a.set(K.keeperFold);
+        P.a.set(K.warshipFold);
         // Everything is frozen except this.
         const st = (b - 134) * 4;
         const k = Math.floor(st) + smoother(0.0, 0.35, st - Math.floor(st));
         if (b < 138) cycleRamps(P.a, RING, k);
-        else mixPalettes(P.a, K.keeperFold, PALETTES.reactor, smooth(138.6, 140, b));
+        else mixPalettes(P.a, K.warshipFold, PALETTES.reactor, smooth(138.6, 140, b));
         P.b.set(P.a);
       } else {
         P.a.set(PALETTES.reactor);
@@ -513,6 +542,15 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
           mixPalettes(P.a, PALETTES.reactor, P.b, smooth(150.8, 151.75, b));
         }
         P.b.set(P.a);
+      }
+
+      for (const [at, len, look] of SLAMS) {
+        if (b < at || b >= at + len) continue;
+        for (const q of [P.a, P.b]) {
+          if (look === 1) invertPalette(q);
+          else for (let i = 0; i < q.length; i += 3) { q[i] = mix(q[i], 0.97, 0.9); q[i + 1] *= 0.25; q[i + 2] *= 0.25; }
+        }
+        break;
       }
 
       // ---- Post ----
@@ -540,10 +578,10 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       }
       if (b >= 120 && b < 124) {
         const k = 1 - smooth(123.5, 124.1, b);
-        p.persist = 0.6 * k;
-        p.zoom = 1 + 0.006 * k;
+        p.persist = 0.34 * k;
+        p.zoom = 1 + 0.004 * k;
         p.drift = [0.9 * Math.sin(b * 3), 0.3];
-        p.mosh = 0.16 * k * smooth(120.4, 121, b);
+        p.mosh = 0.05 * k * smooth(120.4, 121, b);
         p.line = 0.55 * k;
         p.lineLum = 0.7;
       }
@@ -565,35 +603,91 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       return f;
     },
   };
-
-  function foldEase(x: number): number {
-    return x <= 0 ? 0 : smoother(0, 0.85, x);
-  }
 }
 
-/** A lumpy, faceted ball of fire: bright knuckles, dark creases. */
-function buildPuff() {
-  const m = new MeshBuilder();
-  const g = (1 + Math.sqrt(5)) / 2;
-  const v = ([[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]] as V3[]).map(norm);
-  const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-  const lump = (p: V3): number => 0.8 + 0.34 * (0.5 + 0.5 * noise1(p[0] * 2.3 + 3, 61)) * (0.5 + 0.5 * noise1(p[1] * 2.3 + 9, 62)) * 2 + 0.16 * noise1(p[2] * 3.1, 63);
-  const put = (a: V3, b: V3, c: V3): void => {
-    const h = [lump(a), lump(b), lump(c)];
-    const A = mul(a, h[0]), B = mul(b, h[1]), C = mul(c, h[2]);
-    const e = sub(B, A), f = sub(C, A);
-    const x: V3 = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-    const out = x[0] * a[0] + x[1] * a[1] + x[2] * a[2] > 0;
-    const n = norm(x);
-    const mean = (h[0] + h[1] + h[2]) / 3;
-    const top = 0.5 + 0.5 * (out ? n[1] : -n[1]);
-    m.tri(A, out ? B : C, out ? C : B, { ramp: RAMP.SODIUM, emit: clamp((mean - 0.78) * 2.2 + 0.42 * top, 0.12, 1), albedo: 0.1, line: 0 });
+/** Is a point beyond the portal seen through its hole? */
+function seenThrough(p: Portal, at: V3, eye: V3): boolean {
+  const n = p.a.basis.f;
+  const v = sub(at, eye), o = sub(p.a.pos, eye);
+  const q = (o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) / (v[0] * n[0] + v[1] * n[1] + v[2] * n[2]);
+  return q > 0 && q < 1 && Math.hypot(...sub(mul(v, q), o)) < p.radius * 0.97;
+}
+
+/** The one light that throws shadows: a volley, the great plasma, or a big hit, whichever is brightest. */
+function brightestShot(w: number): { pos: V3; lum: number; ramp: number; pure: number } | null {
+  let best: { pos: V3; lum: number; ramp: number; pure: number } | null = null;
+  const offer = (pos: V3, lum: number, ramp: number, pure: number): void => {
+    if (lum > 40 && (!best || lum > best.lum)) best = { pos, lum, ramp, pure };
   };
-  for (const [i, j, k] of F) {
-    const a = v[i], b = v[j], c = v[k];
-    const ab = norm(add(a, b)), bc = norm(add(b, c)), ca = norm(add(c, a));
-    put(a, ab, ca); put(ab, b, bc); put(ca, bc, c); put(ab, bc, ca);
+  for (const v of VOLLEYS) {
+    const s = (w - v.w) * BAR;
+    if (s < 0 || s > 0.2) continue;
+    const at = v.guns.map((g) => gunMuzzle(g, w));
+    const p = v.quad ? between(between(at[0], at[1]), between(at[2], at[3])) : at[v.n % at.length];
+    offer(add(p, [0, v.quad ? -4 : 0, -7]), (v.quad ? 46000 : 34000) * Math.exp(-s * 16), volleyRamp(v.bar), 0.85);
   }
-  return m.build();
+  for (const x of balls) {
+    const b = ballAt(x, w);
+    if (b) offer(b.pos, (w < x.w ? 300 : 900) * b.r * b.r, RAMP.VEIN_A, 0.55);
+    const s = (w - x.end) * BAR;
+    if (s >= 0 && s < 1) offer(mul(x.to, x.end === 134 ? 1 : 0.86), 60000 * Math.exp(-s * 5), RAMP.SODIUM, 0.6);
+  }
+  for (const x of BLASTS) {
+    const s = (w - x.bar) * BAR;
+    if (s >= 0 && s < 0.8 && x.size > 1.25) offer(add(x.pos, [0, 2, -6]), 13000 * x.size * Math.exp(-s * 6), RAMP.SODIUM, 0.7);
+  }
+  return best;
 }
-export { PLATE_FLOATS, clamp, missileFire, missileHit };
+
+/** Every shot lights the room: muzzles hard and short, bolts and plasma as they pass, hits where they land. */
+function weaponLights(L: LightDef[], w: number, eye: V3): void {
+  for (const v of VOLLEYS) {
+    const s = (w - v.w) * BAR;
+    if (s < 0 || s > 0.16) continue;
+    const k = Math.exp(-s * 26);
+    const at = v.guns.map((g) => gunMuzzle(g, w));
+    for (const p of v.quad ? [mul(add(at[0], at[1]), 0.5), mul(add(at[2], at[3]), 0.5)] : at) L.push({ pos: add(p, [0, 0, -5]), range: 170, lum: (v.quad ? 420 : 300) * k, ramp: volleyRamp(v.bar) });
+  }
+  const near: { d: number; l: LightDef }[] = [];
+  for (const x of bolts) {
+    if (w <= x.w || w >= x.end) continue;
+    boltAt(x, w, (_, h) => near.push({ d: Math.hypot(...sub(h, eye)), l: { pos: h, range: 26, lum: 9, ramp: x.ramp } }));
+  }
+  near.sort((a, b) => a.d - b.d);
+  for (const n of near.slice(0, 8)) L.push(n.l);
+  for (const x of balls) {
+    const b = ballAt(x, w);
+    if (b) L.push({ pos: b.pos, range: 130, lum: 6 * b.r * b.r, ramp: RAMP.VEIN_A });
+  }
+  for (const x of bursts) {
+    if (w <= x.w || w > x.w + 2) continue;
+    for (let k = 0; k < x.n; k += x.n > 10 ? 2 : 1) if (w < x.ends[k]) L.push({ pos: burstBall(x, k, w), range: 44, lum: 26 * burstRadius(x, k, w), ramp: x.ramps[k] });
+  }
+  const beam = beamAt(w);
+  if (beam) L.push({ pos: add(beam.b, mul(beam.n, 4)), range: 90, lum: 420 * beam.k, ramp: RAMP.SODIUM });
+  for (const x of impacts) {
+    const s = (w - x.w) * BAR;
+    if (s < 0 || s > 0.8 || L.length > 58) continue;
+    const big = x.kind === 'plasma' ? 60 : x.kind === 'bolt' ? 1.5 : 9;
+    const l = big * x.size * 5 * Math.exp(-s * (x.kind === 'plasma' ? 3.5 : 9));
+    if (l > 0.6) L.push({ pos: add(x.pos, mul(x.n, 3)), range: 30 + big * 2, lum: l, ramp: x.ramp });
+  }
+}
+
+/** Stains and the beam's line for the wall shader, and which panels each one touches. Fixed for the whole fight. */
+function markBuffers(): { data: Float32Array<ArrayBuffer>; lists: Uint32Array<ArrayBuffer> } {
+  const data = new Float32Array((BURN_AT + burn.length) * 4);
+  const lists = new Uint32Array(CELLS * MARKS_PER_CELL);
+  const order = stains.map((x, i) => ({ x, i })).sort((a, b) => b.x.r - a.x.r || b.x.w - a.x.w); // the large ones never miss out
+  const used = new Uint8Array(CELLS);
+  for (const { x, i } of order) {
+    data.set([...x.pos, x.r, x.w, x.ramp, x.kind, 0], i * 8);
+    const l = Math.hypot(...x.pos);
+    for (const c of cells) {
+      const d = Math.acos(clamp((x.pos[0] * c.dir[0] + x.pos[1] * c.dir[1] + x.pos[2] * c.dir[2]) / l, -1, 1)) * 97;
+      if (d < x.r * 1.3 + 13 && used[c.id] < MARKS_PER_CELL) lists[c.id * MARKS_PER_CELL + used[c.id]++] = i + 1;
+    }
+  }
+  burn.forEach((q, i) => data.set([...q.pos, q.w], (BURN_AT + i) * 4));
+  return { data, lists };
+}

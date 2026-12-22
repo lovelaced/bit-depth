@@ -1,4 +1,4 @@
-// The Keeper's pupil: solid black that opens as a round aperture when we look out through its eye.
+// The warship's shutter: solid black that opens as a round aperture when we look out through its lens.
 //#include "arena_bind1"
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 1.0, 1.0);

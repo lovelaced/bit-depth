@@ -57,7 +57,7 @@ export const cellBasis = (id: number): Basis => {
   return { r, u: cross(f, r), f };
 };
 
-/** Direction toward the exit tunnel, behind the Keeper as seen from the ship. */
+/** Direction toward the exit tunnel, behind the warship as seen from the ship. */
 export const EXIT_CELL_FACE = 4;
 
 /**

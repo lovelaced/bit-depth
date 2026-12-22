@@ -1,12 +1,9 @@
-// A million wall texels. Each position is a pure function of time and the texel's number.
+// Half a million wall texels. Each position is a pure function of time and the texel's number.
+// They feed the hull, stream into the cannon, splash on the wall, hang in the great burst, and fly home.
 //#include "arena_bind1"
-struct Inst { x: vec4f, y: vec4f, z: vec4f, p: vec4f }
-struct Sample { p: vec4f, n: vec4f } // position on a plate, plate number; normal, unused
 struct Spark { pos: vec3f, pack: u32 } // ramp 4 | tint 4 | brightness 12 | size 12
-@group(1) @binding(1) var<storage, read> inst: array<Inst>;
-@group(1) @binding(2) var<storage, read> samples: array<Sample>;
-@group(1) @binding(3) var<storage, read> peelCells: array<u32, 256>;
-@group(1) @binding(4) var<storage, read_write> sparks: array<Spark>;
+@group(1) @binding(1) var<storage, read> peelCells: array<u32, 256>;
+@group(1) @binding(2) var<storage, read_write> sparks: array<Spark>;
 
 fn curl(p: vec3f) -> vec3f { // divergence-free enough, cheap: cross of two smooth fields
   let a = vec3f(sin(p.y * 1.7 + p.z), sin(p.z * 1.5 + p.x * 1.1), sin(p.x * 1.6 + p.y));
@@ -14,121 +11,82 @@ fn curl(p: vec3f) -> vec3f { // divergence-free enough, cheap: cross of two smoo
   return cross(a, b);
 }
 
-// Texels keep their neighbors: a 64 x 64 panel becomes a patch of the disc or a length of cape, so the
-// wall's own picture stays readable while it is worn by the Keeper.
-fn orbitPos(i: u32, r: vec4f, w: f32) -> vec3f {
-  let cell = i >> 12u; let q = (vec2f(f32(i & 63u), f32((i >> 6u) & 63u)) + 0.5) / 64.0; let c = cell % 16u;
-  if (c < 9u) { // a thin tilted disc around the waist
-    let k = (cell / 16u) * 9u + c; // 0..143: three bands of 24, two layers
-    let band = f32(k % 3u); let layer = f32((k / 72u) % 2u); let sector = f32((k / 3u) % 24u);
-    let R = 29.0 + band * 10.5 + q.y * 8.6 + layer * 1.1;
-    let a = (sector + layer * 0.5 + q.x * 0.93) / 24.0 * TAU + w * 0.62 * pow(36.0 / R, 1.1) * TAU * 0.35;
-    let p = vec3f(cos(a) * R, 0.8 * sin(a * 6.0 + w * 3.0) + layer * 1.6 + (r.w - 0.5) * 0.35, sin(a) * R);
-    let yz = rot2(-0.22) * p.yz; let xy = rot2(0.10) * vec2f(p.x, yz.x);
-    return vec3f(xy.x, xy.y - 10.0, yz.y);
-  }
-  let k = (cell / 16u) * 7u + c - 9u; // 0..111: seven streamers of sixteen lengths
-  let s = f32(k % 7u); let side = (s - 3.0) / 3.0; let u = (f32(k / 7u) + q.y) / 16.0; let across = q.x - 0.5;
-  let root = vec3f(side * 16.0, 13.0 + 5.0 * (1.0 - abs(side)), 7.0);
-  let wave = vec3f(sin(u * 6.0 - w * 2.4 + s) * 5.0 * u, cos(u * 5.0 - w * 2.0 + s * 1.7) * 3.0 * u, cos(u * 4.0 - w * 1.6 + s * 2.0) * 5.0 * u);
-  let width = across * (1.6 + 9.0 * u); let tw = u * 3.0 + s + w * 0.7;
-  return root + vec3f(side * 44.0 * u + width * cos(tw), 36.0 * u - 24.0 * u * u * abs(side) + width * 0.35, 40.0 * u + width * sin(tw)) + wave;
+// Where each part of the ship comes together, and when it locks.
+fn yard(k: u32) -> vec4f {
+  let p = array<vec4f, 10>(vec4f(0.0, 0.0, 12.0, 105.0), vec4f(0.0, 0.0, 30.0, 105.15), vec4f(-26.0, 8.0, 3.0, 105.25), vec4f(25.0, 6.0, 3.0, 105.4), vec4f(-13.0, 23.0, 4.0, 105.75),
+    vec4f(13.0, 14.0, 2.0, 106.0), vec4f(-5.0, 11.0, -12.0, 106.25), vec4f(0.0, -14.0, -14.0, 106.5), vec4f(-38.0, 0.0, -20.0, 106.65), vec4f(34.0, 2.0, -16.0, 106.75));
+  return p[k % 10u];
 }
+fn none(i: u32) { sparks[i] = Spark(vec3f(0.0), 0u); }
+fn ball(r: vec4f) -> vec3f { let z = r.x * 2.0 - 1.0; let a = r.y * TAU; return vec3f(sqrt(1.0 - z * z) * vec2f(cos(a), sin(a)), z); }
 
 @compute @workgroup_size(256) fn main(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {
   let stride = u32(A.storm.w); let slotI = g.x + g.y * nw.x * 256u; let i = slotI * stride; // lower tiers skip texels and draw them larger
   let grow = sqrt(f32(stride));
   let cell = peelCells[(i >> 12u) & 255u]; let tx = vec2u(i & 63u, (i >> 6u) & 63u);
-  let w = A.wall.x; let t0 = A.wall.y + peelDelay(cell, tx);
-  if (w < t0 || w >= 152.4) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
-  let r = vec4f(uhashf(i * 4u + 1u), uhashf(i * 4u + 2u), uhashf(i * 4u + 3u), uhashf(i * 4u + 4u));
-  let home = wallPoint(cell, (vec2f(tx) + 0.5) / 64.0);
-  let tex = wallTexel(cell, tx);
-  var shown = vec3f(1e9); var ramp = tex.ramp; var alb = tex.albedo; var emit = tex.emit; var size = 0.30;
-  var n = -normalize(home);
+  let w = A.wall.x; let r = vec4f(uhashf(i * 4u + 1u), uhashf(i * 4u + 2u), uhashf(i * 4u + 3u), uhashf(i * 4u + 4u));
+  let home = wallPoint(cell, (vec2f(tx) + 0.5) / 64.0); let tex = wallTexel(cell, tx);
+  var shown = vec3f(1e9); var ramp = tex.ramp; var alb = tex.albedo; var emit = tex.emit; var size = 0.40; var p = home; var n = -normalize(home); var own = false;
+  let bt = (w - A.boom.w) * 1.5; // seconds since the great burst, world time
 
-  // Leaving the wall: straight out into the room, then around it like water down a drain, until each
-  // sheet settles into the disc or the cape. The middle of the room stays clear for the body.
-  let skin = false; let clingN = vec3f(0.0); let tgt = orbitPos(i, r, w);
-  let e = smoothstep(0.0, 1.0, saturate((w - t0) / (1.5 + 0.1 * r.y))); let e2 = e * e * (3.0 - 2.0 * e);
-  let lift = home * (1.0 - 0.13 * smoothstep(0.0, 0.25, e));
-  let ra = length(lift.xz); let rb = length(tgt.xz); let aa = atan2(lift.z, lift.x);
-  let da = fract((atan2(tgt.z, tgt.x) - aa) / TAU) * TAU;
-  let ang = aa + da * e2; let rad = mix(ra, rb, e2) + 9.0 * e * (1.0 - e);
-  var p = vec3f(cos(ang) * rad, mix(lift.y, tgt.y, e2), sin(ang) * rad);
-  let arch = 4.0 * e * (1.0 - e);
-  p += curl(home * 0.02 + vec3f(0.0, w * 0.35, 0.0)) * 7.0 * arch;
-  // Sheets that would cross in front of the camera duck under the view or climb over it.
-  p.y += select(24.0, -30.0, tgt.y < 0.0) * arch * smoothstep(-15.0, -60.0, p.z);
-  emit = max(emit, 0.13 * arch);
-  n = normalize(mix(n, select(normalize(vec3f(r.xy - 0.5, -0.4)), clingN, dot(clingN, clingN) > 0.1), e));
-  size = mix(0.30, 0.22 + 0.16 * r.z, e);
-
-  // Texture phase: mouths in the walls breathe texel storms across the room.
-  if (i % 4u == 1u) {
-    for (var k = 0u; k < 3u; k++) {
-      let sw = w - (124.0 + f32(k)); if (sw < -0.2 || sw > 1.35) { continue; }
-      let mi = faceDirN(uhash(i * 3u + k) % FACES) * 88.0; let d = -normalize(mi - F.shipPos * 0.55);
-      let life = sw - r.x * 0.6; let inn = smoothstep(-0.2, 0.0, sw); let out = 1.0 - smoothstep(0.75, 1.3, sw);
-      let run = max(life, 0.0) * 105.0; let disc = sqrt(r.y); let ta = r.z * TAU + run * 0.05;
-      // A ribbed plume: texels keep to rings and spokes, so the breath has a grain to it.
-      let ring = (0.35 + 0.65 * floor(disc * 4.0 + 0.5) / 4.0) * (3.0 + run * 0.24);
-      let sx = normalize(cross(d, vec3f(0.12, 1.0, 0.07))); let sy = cross(sx, d);
-      var q = mi + d * run + (sx * cos(ta) + sy * sin(ta)) * ring + curl((mi + d * run) * 0.045 + w) * run * 0.09;
-      let ql = length(q); if (ql > 90.0) { q *= 90.0 / ql; }
-      let on = inn * out * step(0.0, life); p = mix(p, q, on);
-      if (life > 0.0) { emit = max(emit, out * (0.05 + 0.9 * step(0.93, r.w)) * exp(-life * 1.1)); ramp = select(ACID, tex.ramp, r.z > 0.72); alb = 0.3 + 0.4 * r.w; size = mix(size, 0.30, out); }
+  if (w < 108.0) {
+    // Leaving the wall: straight out, then round the room like water down a drain, and into the part being built.
+    let t0 = A.wall.y + peelDelay(cell, tx); if (w < t0) { none(slotI); return; }
+    let y = yard(cell); let e = saturate((w - t0) / max(y.w - 0.05 + 0.5 * r.x - t0, 0.7)); if (e >= 1.0) { none(slotI); return; }
+    let e2 = e * e * (3.0 - 2.0 * e); let tgt = y.xyz + ball(r) * vec3f(9.0, 5.0, 8.0); let lift = home * (1.0 - 0.13 * smoothstep(0.0, 0.25, e));
+    let ra = length(lift.xz); let rb = length(tgt.xz); let aa = atan2(lift.z, lift.x); let da = fract((atan2(tgt.z, tgt.x) - aa) / TAU) * TAU;
+    let ang = aa + da * e2; let rad = mix(ra, rb, e2 * e) + 9.0 * e * (1.0 - e); p = vec3f(cos(ang) * rad, mix(lift.y, tgt.y, e2), sin(ang) * rad);
+    let arch = 4.0 * e * (1.0 - e); p += curl(home * 0.02 + vec3f(0.0, w * 0.35, 0.0)) * 7.0 * arch;
+    p.y += select(24.0, -30.0, tgt.y < 0.0) * arch * smoothstep(-15.0, -60.0, p.z); // duck under the camera, or climb over it
+    emit = max(emit, 0.13 * arch + 0.5 * smoothstep(0.8, 1.0, e)); n = normalize(mix(n, normalize(vec3f(r.xy - 0.5, -0.4)), e)); size = mix(0.42, 0.26, e) * (1.0 - smoothstep(0.74, 0.97, e));
+  } else if (A.storm.z > 0.0 && w < A.muzzle.w + A.storm.z + 0.02 && (bt < 0.0 || w > 140.0)) {
+    // Charging: color is torn off the walls and drawn down a long whirl into the cannon.
+    // Ribbons, from one panel in three. The rest of the room only watches.
+    if (hash1u(cell * 7u + 3u) > 0.36 || r.w > 0.62) { none(slotI); return; }
+    let tl = A.muzzle.w - 0.1 + 0.35 * hash1u(cell) + r.x * (A.storm.z - 0.75); let e = (w - tl) / 0.72; if (e < 0.0 || e >= 1.0) { none(slotI); return; }
+    let k = e * e * (1.6 - 0.6 * e); let ax = A.muzzle.xyz - home; let L = length(ax); let f = ax / L; let sx = normalize(cross(f, vec3f(0.13, 1.0, 0.09))); let sy = cross(sx, f);
+    let ta = f32(cell) * 2.4 + k * 4.2 + w * 1.5; let mid = wallPoint(cell, vec2f(0.5)); let thin = mix(0.8, 0.10, smoothstep(0.0, 0.35, k));
+    let bow = 15.0 * sin(PI * sqrt(k)) * (0.6 + 0.6 * hash1u(cell + 40u)); p = mix(mid + (home - mid) * thin, A.muzzle.xyz + (home - mid) * 0.05, k) + (sx * cos(ta) + sy * sin(ta)) * bow;
+    ramp = ringRamp(f32(cell % 9u) + 0.3 * r.y); alb = 0.7; emit = 0.10 + 0.25 * r.y + 1.1 * k * k; size = 0.40 * (1.0 - 0.45 * k) * smoothstep(0.0, 0.08, e); own = true;
+  } else if (w > A.splash.w && w < A.splash.w + 1.3) {
+    // The great ball breaks on the wall: a crown of liquid color.
+    let s = (w - A.splash.w) * 1.5; let ax = -normalize(A.splash.xyz); let sx = normalize(cross(vec3f(0.0, 1.0, 0.0), ax)); let sy = cross(ax, sx);
+    let q9 = r.x * 9.0; let arm = floor(q9); let fa = abs(fract(q9) - 0.5) * 2.0; let th = (arm + fract(q9)) / 9.0 * TAU; let peak = 0.45 + 0.55 * pow(1.0 - fa, 1.5) + 0.15 * hash1u(u32(arm) + 9u); let u = pow(r.y, 0.7) * peak;
+    let g = 1.0 - exp(-s * 3.2); let rad = (5.0 + 33.0 * u) * g; let hgt = max((26.0 * u) * g - 15.0 * s * s * (0.4 + u), 0.4 + 0.6 * r.z);
+    p = A.splash.xyz + (sx * cos(th) + sy * sin(th)) * rad + ax * hgt; let l = length(p); if (l > 95.0) { p *= 95.0 / l; }
+    n = normalize(ax * 0.6 - (sx * cos(th) + sy * sin(th))); ramp = ringRamp(arm + 0.5 + (r.w - 0.5) * 0.5); alb = 0.75; emit = 0.25 + 1.1 * exp(-s * 3.0); size = 0.52 * (1.0 - smoothstep(0.9, 1.9, s)); own = true;
+    if (size < 0.02) { none(slotI); return; }
+  } else if (bt > 0.0 && bt < 8.2) {
+    // Bar 134. Missile and plasma meet: a star of liquid color, a thin shock ring across their path, and
+    // strings of drops. Then time stops around it. The colors keep crawling.
+    let ax = normalize(A.boom.xyz - A.muzzle.xyz); let sx = normalize(cross(vec3f(0.0, 1.0, 0.0), ax)); let sy = cross(ax, sx);
+    let grow = 1.0 - exp(-bt * 6.5); let late = max(bt - 0.55, 0.0); let part = i % 16u; var out = ball(r); own = true; alb = 0.6;
+    if (part < 9u) { // spikes: thin, jagged, white at the root, its own hue, broken off toward the tip
+      let j = u32(r.x * 150.0); let h = vec4f(hash1u(j * 5u + 70u), hash1u(j * 5u + 71u), hash1u(j * 5u + 72u), hash1u(j * 5u + 73u)); out = ball(h); let sq = normalize(cross(out, vec3f(0.31, 0.77, 0.55))); let sr = cross(out, sq);
+      let L = mix(5.0, 30.0, pow(h.z, 2.6)) * (0.85 + 0.35 * h.w); let t = 1.0 - sqrt(r.y); let a = r.z * TAU; let q = floor(t * L * 0.9);
+      if (hash1u(j * 31u + u32(q)) < smoothstep(0.35, 1.1, t)) { none(slotI); return; } // the gaps
+      let side = sq * cos(a) + sr * sin(a); let facet = 0.72 + 0.28 * cos(floor(a / TAU * 5.0) / 5.0 * TAU * 2.0 + h.w * 9.0); let wide = (0.34 + 0.85 * h.w * h.z) * (1.0 - t) * facet * (0.7 + 0.6 * hash1u(j * 17u + u32(q)));
+      p = A.boom.xyz + out * (2.5 + L * t) * grow + side * wide * grow + curl(out * 2.0 + t * 0.7) * 0.9 * t; n = normalize(side + out * 0.25);
+      let lit = max(dot(n, normalize(vec3f(-0.35, 0.8, -0.5))), 0.0); let rim = 1.0 - abs(dot(n, normalize(F.camPos - p)));
+      ramp = select(ringRamp(t * L * 0.23 + 0.7 * h.w), WHITE, t * L < 1.6 + r.w); emit = 0.06 + 2.2 * exp(-t * L * 0.5) + 0.5 * lit + 0.9 * rim * rim * rim; size = 0.27;
+    } else if (part < 11u) { // the middle: still burning
+      let m = noise3(out * 3.1 + 7.0); let m2 = noise3(out * 7.0); let R = (4.2 + 3.2 * m) * grow; p = A.boom.xyz + out * R; n = out; ramp = select(select(TRIM, SODIUM, m2 > 0.42), WHITE, m2 + m > 1.12); emit = 0.3 + 2.4 * pow(m2, 2.0) * (0.5 + m); size = 0.42;
+    } else if (part < 14u) { // the shock: a thin disc of glitter, sharp at its outer edge
+      let a = r.x * TAU; let fan = noise3(vec3f(cos(a) * 9.0, sin(a) * 9.0, 2.0)); let y = pow(r.y, 0.35); if (r.w > pow(fan, 3.0) * 1.6 + 0.05 && y < 0.95) { none(slotI); return; }
+      out = sx * cos(a) + sy * sin(a); let R = mix(9.0, 33.0 + 4.0 * fan, y) * grow; p = A.boom.xyz + out * R + ax * ((r.z - 0.5) * 0.3 + 1.2 * sin(a * 3.0) * y); n = select(-ax, ax, r.w > 0.5); ramp = select(ringRamp(length(out * R) * 0.34), WHITE, y > 0.975); emit = 0.25 + 0.9 * pow(y, 8.0); size = 0.13 + 0.10 * y;
+    } else { // shards, tumbling
+      let j = u32(r.x * 210.0); let h = vec4f(hash1u(j * 5u + 570u), hash1u(j * 5u + 571u), hash1u(j * 5u + 572u), hash1u(j * 5u + 573u)); out = ball(h); let e0 = ball(h.zwxy); let e1 = normalize(cross(e0, out + 0.01)); let nn = cross(e0, normalize(cross(e1, e0)));
+      let far = mix(11.0, 40.0, h.z) * grow; let big = 0.5 + 1.7 * h.w * h.w; var u = r.yz; if (u.x + u.y > 1.0) { u = 1.0 - u; } let edge = min(min(u.x, u.y), 1.0 - u.x - u.y);
+      p = A.boom.xyz + out * far + (e0 * (u.x - 0.33) * 2.6 + e1 * (u.y - 0.33)) * big; n = nn; if (dot(n, F.camPos - p) < 0.0) { n = -n; }
+      let shine = pow(max(dot(reflect(normalize(p - F.camPos), n), normalize(vec3f(-0.3, 0.8, -0.5))), 0.0), 6.0); ramp = select(ringRamp(far * 0.34), WHITE, shine > 0.6); emit = 0.10 + 0.8 * step(edge, 0.05) + 1.6 * shine + 0.25 * max(n.y, 0.0); size = 0.17;
     }
-  }
-  // Geometry phase: the missile bursts the painter's palette on the Keeper's arm. Seven colors of paint leave
-  // as one crown-shaped splash, and time stops around it. The colors keep walking round the rim.
-  let bt = (w - A.boom.w) * 1.5; // seconds since the blast, world time
-  let paint = i % 8u != 7u && i % 2u == 0u;
-  if (bt > 0.0 && w < 152.0 && paint) {
-    let ax = normalize(vec3f(-0.10, 0.20, -1.0)); let bx = normalize(cross(vec3f(0.0, 1.0, 0.0), ax)); let by = cross(ax, bx);
-    let q7 = (r.x * 7.0); let arm = floor(q7); let fa = fract(q7) - 0.5; // seven peaks
-    let grow = 1.0 - exp(-bt * 6.5); let late = max(bt - 0.55, 0.0);
-    let peak = 0.55 + 0.45 * pow(1.0 - abs(fa) * 2.0, 1.6) + 0.10 * hash1u(u32(arm) + 40u);
-    var u = r.y * peak; // along the sheet from the shield to the rim
-    let drop = r.w > 0.86; var th = (arm + 0.5 + fa * mix(1.0, 0.55, smoothstep(0.55, 1.0, u))) / 7.0 * TAU + 0.3;
-    if (drop) { // beads thrown off the tips, in strings
-      let bead = floor(r.y * 9.0); u = 1.0 + 0.09 * bead + 0.05 * hash1u(u32(arm * 9.0 + bead)); th = (arm + 0.5 + 0.10 * (hash1u(u32(arm * 13.0 + bead * 3.0)) - 0.5)) / 7.0 * TAU + 0.3;
-    }
-    let rad = (7.0 + 21.0 * pow(u, 1.7)) * grow; let hgt = (34.0 * pow(u, 0.85) - 5.0) * grow;
-    let wob = 0.9 * sin(th * 21.0 + u * 9.0) * u;
-    let c2 = vec2f(cos(th), sin(th)); let radial = bx * c2.x + by * c2.y;
-    var q = A.boom.xyz + radial * (rad + wob) + ax * hgt;
-    var sn = normalize(radial * 0.75 - ax * 0.65 + bx * 0.25 * cos(th * 21.0 + u * 9.0)); // outside of the bowl
-    let thick = mix(0.5, 1.5, smoothstep(0.75, 1.0, u / peak)) * select(1.0, 0.0, drop); let face = select(-1.0, 1.0, (i & 8u) == 0u);
-    q += sn * thick * face * 0.5; sn *= face;
-    if (drop) {
-      let br = 0.55 + 0.7 * hash1u(u32(arm * 31.0 + floor(r.y * 9.0) * 7.0)); let a1 = fract(r.w * 97.0) * TAU; let z1 = fract(r.w * 431.0) * 2.0 - 1.0;
-      sn = vec3f(sqrt(1.0 - z1 * z1) * vec2f(cos(a1), sin(a1)), z1); q += sn * br;
-    }
-    // When time comes back the crown tears apart and is gone in a moment.
-    q += (radial * 1.3 + ax * 0.9 + (r.zwx - 0.5) * 0.9) * late * 60.0;
-    let ql = length(q); if (ql > 92.0) { q *= 92.0 / ql; }
-    p = q; n = sn; size = 0.36 * (1.0 - smoothstep(0.7, 3.2, bt)); if (size < 0.01) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
-    let hues = array<u32, 7>(VEIN_A, TRIM, SODIUM, ACID, PHOSPHOR, COLD, VEIN_C);
-    // Paint mixes where two colors meet, as a ragged seam rather than a blend.
-    let seam = u32(clamp(floor(q7 + (hash21(floor(vec2f(th * 26.0, u * 30.0))) - 0.5) * 0.35), 0.0, 6.99));
-    ramp = hues[seam]; alb = 0.75;
-    let spec = pow(max(dot(reflect(normalize(p - F.camPos), sn), normalize(vec3f(-0.3, 0.8, -0.5))), 0.0), 18.0);
-    let facing = abs(dot(sn, normalize(F.camPos - p)));
-    emit = 0.10 + 0.34 * facing * (0.55 + 0.45 * u) + 1.1 * spec + 0.5 * exp(-u * 7.0);
-  }
-  // Desperation: the textures are swallowed by the core, in a thin whirl that never hides the body.
-  let sw2 = (w - 140.0 - 0.8 * r.x) / 0.7;
-  if (w > 140.0 && w < 149.9) {
-    if (i % 8u != 1u) { size *= 1.0 - smoothstep(140.0, 140.7, w + 0.3 * r.y); if (size < 0.02) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; } }
-    else if (sw2 > 0.0) {
-      let k = saturate(sw2); if (k >= 1.0) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
-      let a = k * k * 6.0; let q = p * (1.0 - k * k * (3.0 - 2.0 * k)); let xz = rot2(a) * q.xz; p = vec3f(xz.x, q.y, xz.y); emit = max(emit, k * k * 0.5); size *= 1.0 - 0.7 * k;
-    }
-  }
+    // When time comes back it is torn apart, and gone in a moment.
+    p += (out * 1.5 + (r.zwx - 0.5) * 0.5) * late * 66.0; let ql = length(p); if (ql > 92.0) { p *= 92.0 / ql; }
+    size *= 1.0 - smoothstep(0.7, 2.6, bt); if (size < 0.01) { none(slotI); return; }
+  } else if (w < 149.9) { none(slotI); return; }
   // The end: color runs out of the core like water and flies back to the walls it came from.
   if (w >= 149.9) {
-    let d0 = (w - 150.05 - r.x * r.x * 1.25); if (d0 < 0.0) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
+    let d0 = (w - 150.05 - r.x * r.x * 1.25); if (d0 < 0.0 || w > 152.4) { none(slotI); return; }
     let s = d0 * 1.5; let ring = floor(r.y * 9.0); let a = (ring + 0.35 * (r.z - 0.5)) / 9.0 * TAU + 0.35;
     // Nine colored streams leave the core, one per hue, and arc outward past us.
     let dir = normalize(vec3f(cos(a), sin(a) * 0.8 - 0.15, -0.42));
@@ -143,19 +101,18 @@ fn orbitPos(i: u32, r: vec4f, w: f32) -> vec3f {
     if (h > 0.0 && h < length(d) && dot(q - A.pa.xyz, A.paF.xyz) > 0.0) { shown = q; v = d; }
   }
   let z = dot(v, F.camFwd);
-  if (z < 0.6) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
+  if (z < 0.6) { none(slotI); return; }
   let ndc = vec2f(dot(v, F.camRight) / F.tanX, dot(v, F.camUp) / F.tanY) / z;
-  if (any(abs(ndc) > vec2f(1.05))) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; }
+  if (any(abs(ndc) > vec2f(1.05))) { none(slotI); return; }
   var l = Lit(F.ambient * alb, 0.0, 255u);
   coreLight(p, n, &l, alb * 1.2);
   let rim = max(dot(n, normalize(vec3f(0.0, 0.5, 1.0))), 0.0); litAdd(&l, rim * A.misc.w * 0.35 * alb, COLD, 0.5);
   litAdd(&l, alb * 0.10 * A.misc.z, SODIUM, 0.2);
   if ((F.flags & STRIP_LIGHT) != 0u) { l = Lit(alb * 0.34, 0.0, 255u); }
   let lum = clamp((l.lum + emit) * 512.0, 1.0, 4095.0);
-  let birth = max(1.0 - smoothstep(106.4, 107.4, w), smoothstep(126.2, 126.6, w) * (1.0 - smoothstep(127.4, 127.9, w))); let near = smoothstep(3.0 + 24.0 * birth, 26.0 + 36.0 * birth, z); // do not slap the lens
-  if (size * near < 0.02) { sparks[slotI] = Spark(vec3f(0.0), 0u); return; } // gone, not a two-pixel speck
+  let near = select(smoothstep(3.0, select(26.0, 9.0, bt > 0.0 && w < 141.0), z), smoothstep(select(26.0, 58.0, w < 108.0), select(60.0, 92.0, w < 108.0), z + select(14.0, 26.0, w < 108.0) * length(ndc * vec2f(1.0, 0.7))), (w > 104.8 && w < 108.0) || (w > 115.0 && w < 119.1)); // never between us and the ship
+  if (size * near < 0.02) { none(slotI); return; } // gone, not a two-pixel speck
   let sz = clamp(size * grow * near * 512.0, 0.0, 4095.0);
-  let own = bt > 0.0 && paint && w < 149.9;
   let tint = select(ramp, l.tintRamp & 15u, !own && litWeight(l) * l.lum > (l.lum + emit) * (0.35 + 0.4 * r.y));
   sparks[slotI] = Spark(select(p, shown, shown.x < 1e8), tint | (u32(select(0.0, 1.0, emit > 0.2)) << 4u) | (u32(lum) << 8u) | (u32(sz) << 20u));
 }

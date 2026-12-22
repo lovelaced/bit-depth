@@ -36,7 +36,7 @@ fn airlight(ro: vec3f, rd: vec3f, t1: f32, soft: f32) -> f32 { // integral of 1/
   let hue = mix(coreField(d * 0.8).x + (hash21(pos.xy) - 0.5) * 0.9, coreField(vec3f(0.0)).x * 0.6, A.boomK.w);
   let trans = exp(-t1 * F.fog);
   l.r *= trans; l.g *= trans;
-  // Cold air behind the Keeper, so the figure stands dark against it.
+  // Cold air behind the warship, so it stands dark against it.
   let depth = saturate((ro.z + rd.z * t1 - 5.0) / 90.0); let up = exp(-dot(rd.xy, rd.xy) * 1.2);
   let hz = depth * depth * A.misc.w * 0.10 * up * step(60.0, t1);
   let add = a + hz;

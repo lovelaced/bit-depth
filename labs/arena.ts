@@ -1,5 +1,5 @@
 // Scenes 5 and 6 on their own. Open in a browser with ?from=96&len=56, or drive it with tools/shot.ts.
-//   ?mode=flat   the Keeper as a black shape on a bright field, to judge the silhouette
+//   ?mode=flat   the warship as a black shape on a bright field, to judge the silhouette
 //   ?seat=0      hide the cockpit
 //   ?mine=1      draw the real mine behind the exit portal, as the demo does from EXIT_OPEN on
 import { indexedLab } from './kit.ts';
@@ -13,14 +13,11 @@ import { createSignAtlas } from '../src/world/lettering.ts';
 import { LAYER, createMaterials } from '../src/world/materials.ts';
 import { MineBuffers, MineLayer, defaultFx } from '../src/world/minelayer.ts';
 import { buildMine } from '../src/world/route.ts';
-import { brightnessReport } from '../src/scenes/arena/palettes.ts';
 
 const q = new URLSearchParams(location.search);
-(globalThis as Record<string, unknown>).brightness = brightnessReport;
 arenaDebug.flat = q.get('mode') === 'flat';
 arenaDebug.noSwarm = arenaDebug.flat || q.has('noswarm');
-arenaDebug.noOrbit = q.has('noorbit');
-const view = q.get('view')?.split(',').map(Number); // x,y,z,fov looking at the Keeper
+const view = q.get('view')?.split(',').map(Number); // x,y,z,fov looking at the warship
 const withMine = q.has('mine');
 let signs: ReturnType<typeof createSignAtlas>;
 indexedLab(async (gpu, shared) => {
