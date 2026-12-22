@@ -2,7 +2,10 @@
 import { clamp, mix, mulB, smooth, smoother, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
 import { BAR } from '../../timeline.ts';
+import { COCKPIT_GLASS } from '../../meshes/cockpit_model.ts';
 
+/** Width of the map display on screen from the pilot's seat (80 degree view), as a fraction of the frame. */
+const GLASS_SPAN = COCKPIT_GLASS.halfW / (COCKPIT_GLASS.center[2] * Math.tan((40 * Math.PI) / 180));
 const RAD = Math.PI / 180;
 export const PLANET_R = 2000;
 const ALT = 160; // km
@@ -62,8 +65,8 @@ export function exitCam(t: number): ExitCam {
   const e = (x < 0.3 ? (x * x) / 0.6 : x - 0.15) / 0.85;
   const eN = 0.74 * e + 0.26 * Math.pow(e, 12);
   fov = mix(fov, 50, smooth(184, 187, b));
-  // By now this picture is on the map display, which spans 0.22 of the frame: the planet ends as one pixel of 960.
-  const dEnd = PLANET_R * ((960 * 0.22) / Math.tan(25 * RAD));
+  // By now this picture is on the map display, which spans 0.2 of the frame: the planet ends as one pixel of 960.
+  const dEnd = PLANET_R * ((960 * GLASS_SPAN) / Math.tan(25 * RAD));
   const alt = ALT * Math.pow(dEnd / ALT, eN);
   const face = smoother(183.7, 187.1, b);
   pitch = mix(pitch, -90, face);

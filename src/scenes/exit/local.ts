@@ -7,7 +7,7 @@ import type { Basis, V3 } from '../../engine/math.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import { MeshBuilder, VERTEX_LAYOUT } from '../../meshes/mesh.ts';
 import type { MeshData } from '../../meshes/mesh.ts';
-import { buildPlume, buildShip } from '../../meshes/ship.ts';
+import { SHIP, buildPlume, buildShip } from '../../meshes/ship.ts';
 import { BAR } from '../../timeline.ts';
 import { extrudeText, textPolygons } from '../../world/lettering.ts';
 import { KEY } from './camera.ts';
@@ -239,7 +239,7 @@ export class LocalScene {
 
     const ship = shipAt(t);
     this.put(0, ship.pos, ship.basis, 1, 0, 0.9, 1, ship.thrust);
-    this.put(1, add(ship.pos, add(mul(ship.basis.r, 1.78), mul(ship.basis.f, -2.5))), ship.basis, 0.36, 0, 0, ship.thrust * 1.2, 1, 0.5 + 5 * ship.thrust);
+    this.put(1, add(ship.pos, xform(ship.basis, SHIP.engines[1])), ship.basis, 0.36, 0, 0, ship.thrust * 1.2, 1, 0.5 + 5 * ship.thrust);
     this.letters.forEach((l, i) => {
       const q = this.poses[l.sign];
       const d = letterDrift(SIGNS[l.sign], i + 1, l.order, t);

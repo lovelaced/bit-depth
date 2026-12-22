@@ -8,7 +8,7 @@ export interface Station { z: number; keel: P2; low: P2; high: P2; shoulder: P2;
 type P2 = readonly [number, number];
 const st = (z: number, keel: P2, low: P2, high: P2, shoulder: P2, deck: P2): Station => ({ z, keel, low, high, shoulder, deck });
 export const HULL: readonly Station[] = [
-  st(3.42, [0.04, -0.235], [0.10, -0.205], [0.10, -0.165], [0.06, -0.135], [0.03, -0.13]),
+  st(3.46, [0.025, -0.215], [0.055, -0.2], [0.055, -0.18], [0.035, -0.165], [0.018, -0.16]),
   st(2.45, [0.19, -0.36], [0.47, -0.22], [0.48, -0.15], [0.29, 0.00], [0.13, 0.035]),
   st(1.30, [0.34, -0.45], [0.84, -0.20], [0.86, -0.11], [0.50, 0.19], [0.27, 0.25]),
   st(0.10, [0.43, -0.48], [1.05, -0.18], [1.08, -0.07], [0.64, 0.32], [0.42, 0.38]),

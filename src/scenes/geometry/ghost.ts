@@ -3,6 +3,7 @@ import type { MeshLayer } from '../../engine/meshlayer.ts';
 import type { FrameState } from '../../engine/types.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import { SHIP, buildPlume, buildShip } from '../../meshes/ship.ts';
+import { GUN } from '../../meshes/ship_lines.ts';
 import { MAT, Solid } from '../../meshes/build.ts';
 import { VERTEX_STRIDE } from '../../meshes/mesh.ts';
 import type { MeshData } from '../../meshes/mesh.ts';
@@ -63,7 +64,9 @@ export function drawGhost(l: MeshLayer, s: FrameState, p: { pos: V3; basis: Basi
     s.lights.push({ pos: add(at, xform(p.basis, [0, 0, -1.2])), range: 14, lum: 3.2 * flick, ramp: RAMP.COLD });
   });
   const b = p.basis;
-  s.lights.push({ pos: add(p.pos, xform(b, SHIP.headlight)), range: 60, lum: 26, ramp: RAMP.WHITE, dir: b.f, cosOuter: 0.90, cosInner: 0.985 });
-  s.lights.push({ pos: add(p.pos, xform(b, [-3.4, 0.4, -1.5])), range: 9, lum: 1.6, ramp: RAMP.TRIM });
-  s.lights.push({ pos: add(p.pos, xform(b, [3.4, 0.4, -1.5])), range: 9, lum: 1.6, ramp: RAMP.ACID });
+  s.lights.push({ pos: add(p.pos, xform(b, mul(SHIP.headlight, BESIDE.scale))), range: 60, lum: 26, ramp: RAMP.WHITE, dir: b.f, cosOuter: 0.90, cosInner: 0.985 });
+  // Running lights on the gun housings
+  for (const [side, ramp] of [[-1, RAMP.TRIM], [1, RAMP.ACID]]) {
+    s.lights.push({ pos: add(p.pos, xform(b, mul([side * (GUN.x + 0.4), GUN.y, -0.86], BESIDE.scale))), range: 9, lum: 1.6, ramp });
+  }
 }

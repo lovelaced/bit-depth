@@ -8,7 +8,7 @@ import { RAMP } from '../src/engine/ramps.ts';
 import { MeshLayer } from '../src/engine/meshlayer.ts';
 import type { FrameState } from '../src/engine/types.ts';
 import { MeshBuilder } from '../src/meshes/mesh.ts';
-import { buildPlume, buildShip } from '../src/meshes/ship.ts';
+import { SHIP, buildPlume, buildShip } from '../src/meshes/ship.ts';
 import { buildFlame, buildMissile } from '../src/meshes/missile.ts';
 import { CockpitLayer, defaultCockpitView, glassFillPose } from '../src/meshes/cockpit.ts';
 import { DEBRIS_NAMES, FURNITURE_NAMES, PROPS } from '../src/meshes/props.ts';
@@ -81,7 +81,7 @@ indexedLab(async (gpu) => {
         const view = mode === 'damage' ? [{ az: 205, el: 30 }, { az: 205, el: 30 }, { az: 205, el: 30 }, { az: 150, el: -5 }, { az: 205, el: 25 }, { az: 330, el: 30 }, { az: 180, el: 14 }, { az: 160, el: 30 }][i % 8] : A;
         if (mode === 'damage') s.palette.a.set(PALETTES.mine);
         m.set('ship', [{ pos: c, basis: ypr(0, 0, 0), damage: dmg, id: 1 }]);
-        const pl = [-1, 1].filter((k) => k > 0 || dmg < 0.65).map((k) => ({ pos: [c[0] + k * 1.78, c[1], c[2] - 2.1] as V3, scale: [0.42, 0.42, 1.6] as V3, id: 2 }));
+        const pl = SHIP.engines.filter((e) => e[0] > 0 || dmg < 0.65).map((e) => ({ pos: [c[0] + e[0], c[1] + e[1], c[2] + e[2]] as V3, scale: [0.42, 0.42, 1.6] as V3, id: 2 }));
         m.set('plume', pl);
         if (mode !== 'tiny') m.set('wall', [{ pos: [0, 0, 0], id: 9 }]);
         orbit(s, c, mode === 'tiny' ? 95 : 7.6, view.az, view.el);

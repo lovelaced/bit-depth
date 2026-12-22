@@ -1,6 +1,7 @@
 // Where everything in local space stands, in meters. Same axes as planet space.
 import { add, clamp, mix, mul, mulB, noise1, smooth, smoother, xform, ypr } from '../../engine/math.ts';
 import type { Basis, V3 } from '../../engine/math.ts';
+import { SHIP } from '../../meshes/ship.ts';
 import { BAR } from '../../timeline.ts';
 
 const RAD = Math.PI / 180;
@@ -102,7 +103,7 @@ export function writePuffs(out: Float32Array, t: number): void {
     out.fill(0, o, o + 8);
     if (k < 4 || age < 0) continue;
     const p = shipAt(born);
-    const from = add(p.pos, xform(p.basis, [-1.78, 0.1, -1.9]));
+    const from = add(p.pos, xform(p.basis, add(SHIP.engines[0], [0, 0.1, 0.4])));
     const vel = add(add(mul(p.basis.f, -0.9), mul(p.basis.r, -1.5)), [noise1(k * 1.7, 11) * 0.35, 0.15 + noise1(k * 2.3, 13) * 0.3, noise1(k * 1.9, 17) * 0.35]);
     const q = add(from, mul(vel, age));
     out[o] = q[0];

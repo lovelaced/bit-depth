@@ -103,14 +103,15 @@ fn digitBit(d: u32, c: vec2i) -> f32 {
     }
     case GAUGE: { // hull integrity: our ship from above, plates going dark
       let q = floor(v.uv * vec2f(40.0, 27.0)); let c = q - vec2f(20.0, 13.0); let ax = abs(c.x);
-      var s = 0.0;
-      let half = select(4.0, 1.0 + floor((c.y + 11.0) * 0.4), c.y < -3.0); // wedge body
-      if (ax < half && c.y > -11.0 && c.y < 8.0) { s = select(1.0, 0.25, ax < 2.0 && c.y > -4.0 && c.y < 1.0); }
-      if (ax > 5.0 && ax < 9.0 && c.y > -5.0 && c.y < 10.0) { s = 1.0; } // pods
-      if (ax >= 4.0 && ax <= 5.0 && c.y > -2.0 && c.y < 6.0) { s = 0.6; }
-      if (ax >= 9.0 && ax < 12.0 && c.y > 3.0 && c.y < 9.0) { s = 0.8; }
-      if (ax > 6.0 && ax < 8.0 && c.y >= 10.0 && c.y < 12.0) { s = 0.45; }
-      let bad = (c.x < -5.0 && C.damage > 0.65) || (c.x <= -4.0 && c.x >= -5.0 && C.damage > 0.3) || (c.x > 5.0 && c.y < 0.0 && C.damage > 0.45);
+      var s = 0.0; let y = c.y;
+      let half = select(select(2.4, 4.1, y < 4.0), 0.4 + (y + 12.0) * 0.29, y < 0.5); // dart, cheeks, waist
+      if (ax <= half && y >= -12.0 && y < 10.0) { s = select(1.0, 0.25, ax < 2.0 && y > -4.0 && y < 1.0); }
+      let k = (ax - 2.7) / 5.5; // wings rake forward
+      let onWing = ax > half && k > 0.0 && k < 1.0 && y > 4.0 - 3.6 * k && y < 9.6 - 4.8 * k; if (onWing) { s = 0.8; }
+      if (ax >= 8.0 && ax <= 9.0 && y > -3.0 && y < 7.0) { s = 1.0; } // guns
+      if (ax == 9.0 && y > -10.0 && y <= -3.0) { s = 0.6; }
+      if (ax >= 1.0 && ax <= 3.0 && y >= 10.0 && y < 12.0) { s = 0.45; } // engines
+      let bad = (c.x < 0.0 && y > 6.0 && ax < 4.0 && C.damage > 0.65) || (c.x < 0.0 && onWing && C.damage > 0.3) || (c.x > 0.0 && onWing && k > 0.4 && C.damage > 0.45);
       let blink = step(0.5, fract(F.beat));
       e = 0.10 + s * select(0.9, 0.25 + 0.9 * blink, bad); if (s > 0.5 && bad) { ramp = TRIM; }
       let bar = q.x > 34.0 && q.x < 38.0 && q.y > 2.0 && q.y < 25.0;
@@ -176,7 +177,7 @@ fn digitBit(d: u32, c: vec2i) -> f32 {
       litAdd(&l, at * (max(ndl, 0.0) * 0.85 + max(ndl * 0.5 + 0.5, 0.0) * 0.12) * a + at * sp * step(0.0, ndl), L0.ramp, 0.5);
     }
     // Glow of the map display on the parts around it.
-    let gp = vec3f(0.0, -0.222, 0.58) - v.op; let gd = dot(gp, gp);
+    let gp = vec3f(0.0, -0.225, 0.59) - v.op; let gd = dot(gp, gp);
     litAdd(&l, C.glass * C.power * 0.05 * max(dot(normalize(gp + vec3f(0.0, 0.0, -0.08)), v.on) * 0.7 + 0.3, 0.0) * a * 0.03 / (0.012 + gd), PHOSPHOR, 0.8);
     lum = l.lum + e; tint = l.tintRamp & 15u; w = litWeight(l) * (1.0 - saturate(e * 3.0));
   }

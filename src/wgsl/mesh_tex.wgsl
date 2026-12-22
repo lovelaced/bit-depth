@@ -24,6 +24,10 @@ fn meshSurface(mat: u32, uv: vec2f, op: vec3f, on: vec3f, px: f32, uvPx: f32, se
     case MAT_PLATE: { // large plates, some split in two, one or two access hatches
       let q = floor(uv / T); let m = vec2f(24.0, 17.0);
       let id = floor(q / m); let h = hash21(id + 3.1); let h2 = hash21(id * 1.7 + 8.3);
+      if (id.y >= 999.0) { // a separate armor tile: its seams are geometry, so only wear is drawn
+        o.albedo = mix(0.98, (0.94 + 0.10 * step3(h2) - 0.05 * step(0.92, g)) * (1.0 - 0.18 * smoothstep(0.6, 0.8, grime)), fade);
+        break;
+      }
       var c = q - id * m; var sz = m;
       if (h < 0.38) { sz.x = 12.0; if (c.x >= 12.0) { c.x -= 12.0; } }
       else if (h < 0.6) { sz.y = 8.0; if (c.y >= 8.0) { c.y -= 8.0; sz.y = 9.0; } }
