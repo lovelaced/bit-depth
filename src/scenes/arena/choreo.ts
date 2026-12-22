@@ -45,9 +45,9 @@ const SHIP = new FlowTrack([
   [109, -17, -2, -58], [110.1, -27, 7, -50], [111.1, -8, 14, -52], [112, 16, 9, -50], [113, 29, -4, -46], [114, 25, -13, -50], [115.4, 8, -16, -56],
   // texture phase
   [116.5, 3, -14, -44], [119, 1, -13, -40], [120.5, -3, -10, -50], [121.4, 9, -13, -55], [122.3, -11, -4, -53], [123.2, 2, -14, -58],
-  [124, -26, -44, -56], [125, -4, -60.5, -56], [126, 26, -60, -44], [126.6, 40, -48, -30], [127.5, 45, -8, -30],
+  [124, -26, -44, -56], [125, -4, -60.5, -56], [126, 30, -61, -46], [126.55, 52, -40, -50], [127.0, 57, -2, -48], [127.5, 52, 13, -48],
   // geometry phase
-  [128.5, 30, 6, -48], [130, 10, 2, -62], [132, -4, -6, -64], [134, -6, -5, -60], [134.4, -6, -5, -60],
+  [128.5, 34, 8, -52], [130, 10, 2, -62], [132, -4, -6, -64], [134, -6, -5, -60], [134.4, -6, -5, -60],
   [138.4, -10, -9, -74], [139.5, -9, -8, -79], [142, -7, -6, -76], [146, -2.5, -3, -67], [148, 0, 0, -60],
   // the last run, straight through the ribs and out
   [149, 0, 0, -52], [150, 0, 0, -36], [150.5, 0, -1.6, -22], [151, 0, -2.6, 4], [151.5, 0, -0.6, 45.6], [152, 0, 0, 86.5],
@@ -149,7 +149,7 @@ const MISSILES: readonly MissileDef[] = [
   // Around the back, then into a door that swings by.
   { fire: 110, hit: 113, curl: 0.6, path: new FlowTrack([[110, ...from(110)], [110.4, -26, 12, -34], [111, 2, 34, 28], [111.6, 34, 14, 34], [112.2, 42, -10, -6], [112.65, 26, -6, -32], [113, 6, 5, -37]], 1) },
   { fire: 113.5, hit: 115.5, curl: 0.35, path: new FlowTrack([[113.5, ...from(113.5)], [113.9, 30, -14, -38], [114.5, 40, 2, -26], [115.1, 28, 15, -22], [115.5, 16, 14, -5]], 1) },
-  { fire: 126.75, hit: 127.5, curl: 0.2, path: new FlowTrack([[126.75, ...from(126.75)], [127.1, 34, 0, -28], [127.5, 6, 14, -9]], 1) },
+  { fire: 126.75, hit: 127.5, curl: 0.2, path: new FlowTrack([[126.75, ...from(126.75)], [127.1, 42, 10, -36], [127.5, 6, 14, -9]], 1) },
   { fire: 128.5, hit: 134, curl: 0.25, path: new FlowTrack([[128.5, ...START], [129, ...P1A]], 1) }, // flown on LEGS instead
   { fire: 148, hit: 150, curl: 0, path: new FlowTrack([[148, ...from(148)], [148.4, 0, -0.8, -54], [149, 0, -0.6, -40], [149.6, 0, 0, -18], [150, 0, 0, -4.6]], 1) },
 ];
@@ -157,7 +157,10 @@ const LEGS: readonly { t0: number; t1: number; path: FlowTrack }[] = (() => {
   const leg = (t0: number, a: V3, t1: number, b: V3, da: V3, db: V3, bow: V3) => {
     const L = Math.hypot(...sub(b, a));
     const m1 = add(add(a, mul(da, L * 0.3)), bow), m2 = add(add(b, mul(db, -L * 0.3)), bow);
-    return { t0, t1, path: new FlowTrack([[t0, ...a], [mix(t0, t1, 0.32), ...m1], [mix(t0, t1, 0.68), ...m2], [t1, ...b]], 1) };
+    // Dead straight at both ends, so one leg runs into the next through the portal without a kink.
+    const s1 = add(a, mul(da, L * 0.1)), s2 = add(b, mul(db, -L * 0.1));
+    const s0 = add(a, mul(da, L * 0.05)), s3 = add(b, mul(db, -L * 0.05));
+    return { t0, t1, path: new FlowTrack([[t0, ...a], [mix(t0, t1, 0.05), ...s0], [mix(t0, t1, 0.1), ...s1], [mix(t0, t1, 0.36), ...m1], [mix(t0, t1, 0.64), ...m2], [mix(t0, t1, 0.9), ...s2], [mix(t0, t1, 0.95), ...s3], [t1, ...b]], 1) };
   };
   const [p1, p2, p3] = PORTALS;
   return [
@@ -179,7 +182,7 @@ const missilePos = (i: number, w: number): { pos: V3; space: number } => {
   if (m.curl) {
     // Corkscrew that starts and ends straight.
     const env = m.curl * smooth(m.fire, m.fire + 0.4, w) * (1 - smooth(m.hit - 0.35, m.hit, w))
-      * (i === 5 ? Math.min(1, ...PORTALS.map((p) => Math.abs(w - p.pass) * 4)) : 1);
+      * (i === 5 ? Math.min(...PORTALS.map((p) => smooth(0.12, 0.4, Math.abs(w - p.pass)))) : 1);
     const a = w * 9;
     pos = add(pos, [Math.cos(a) * env, Math.sin(a) * env, 0]);
   }
@@ -237,10 +240,10 @@ const wavePush = (w: number): number => {
   let s = 0;
   for (const k of WAVES) {
     const x = w - k;
-    if (x > -0.35 && x < 1) s += x < 0 ? -0.35 * smooth(-0.35, -0.08, x) * (1 - smooth(-0.08, 0, x)) : Math.exp(-x * 4.5);
+    if (x > -0.35 && x < 1) s += x < 0 ? -0.35 * smooth(-0.35, -0.08, x) * (1 - smooth(-0.08, 0, x)) : Math.exp(-x * 4.5) * smooth(0, 0.05, x);
   }
   const x = w - 116;
-  if (x > 0) s += Math.exp(-x * 2.5) * 0.8;
+  if (x > 0) s += Math.exp(-x * 2.5) * 0.8 * smooth(0, 0.05, x);
   return s;
 };
 const STAB = new EaseTrack([[111.1, 0], [111.45, -0.3], [111.7, 1], [112.1, 0.8], [112.7, 0], [125.7, 0], [126.0, -0.25], [126.25, 1], [126.8, 0.1], [130.2, 0], [130.7, 0.5], [131.5, 0], [139, 0], [140, -0.2], [150, -0.2]]);
@@ -319,6 +322,10 @@ const eyeWorld = (w: number): V3 => {
 };
 const scratch: Pose[] = Array.from({ length: BONE_COUNT }, () => ({ pos: [0, 0, 0] as V3, basis: ypr(0, 0) }));
 
+/** 270 degrees around the splash at (-24, 6, -28), as azimuth, radius, height. */
+const ORBIT = new FlowTrack(([[0, -38, 40, -16], [0.12, -10, 60, 2], [0.28, 32, 74, 38], [0.42, 72, 66, 44], [0.58, 116, 58, 24], [0.74, 164, 50, 0], [0.88, 202, 50, -8], [1, 232, 50, 0]] as const)
+  .map(([k, az, R, y]): [number, number, number, number] => [k, -24 + Math.cos((az * Math.PI) / 180) * R, 6 + y, -28 + Math.sin((az * Math.PI) / 180) * R]), 1);
+
 /** Shot functions. Each is defined a little outside its own range so neighbors can blend. */
 const shots: readonly { start: number; blend: number; at(b: number, w: number): CamShot }[] = [
   { // Pilot's seat
@@ -365,7 +372,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     },
   },
   { // Explosion throws us wide; the third missile leaves the ship
-    start: 113.0, blend: 0.16,
+    start: 113.03, blend: 0.24,
     at: (b, w) => {
       const p = new FlowTrack([[112.9, 14, 6, -40], [113.15, 20, 9, -58], [113.6, 38, -4, -68], [114.1, 40, -13, -56]], 1).v3(b);
       const s = shipPose(w).pos;
@@ -383,14 +390,14 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
   { // Blown back to the far wall
     start: 115.5, blend: 0.2,
     at: (b) => {
-      const p = new FlowTrack([[115.4, 26, 14, -24], [115.7, 22, 10, -52], [116.2, 5, 0, -88], [116.6, 1, -2, -95], [117, 0, -2, -95]], 0).v3(b);
+      const p = new FlowTrack([[115.4, 26, 14, -24], [115.7, 22, 10, -52], [116.2, 5, 0, -86], [116.6, 1, -2, -92], [117, 0, -2, -92]], 0).v3(b);
       return cam(p, [mix(14, 0, smooth(115.6, 116.3, b)), mix(12, 1, smooth(115.6, 116.3, b)), 0], mix(80, 68, smooth(115.7, 116.5, b)));
     },
   },
   { // Dolly zoom: 60 m of Keeper stays put while the room runs away
     start: 116.55, blend: 0.2,
     at: (b) => {
-      const z = mix(-95, -45, smoother(116.5, 119.6, b));
+      const z = mix(-92, -45, smoother(116.5, 119.6, b));
       const half = 64 * (1 + 0.02 * Math.sin(b * 5));
       return cam([mix(1, -1.5, smooth(116.5, 119.5, b)), mix(-2, 1, smooth(116.5, 119.6, b)), z], [0, 1.5, 0], 2 * Math.atan(half / -z) * D);
     },
@@ -422,7 +429,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
       const v = norm(shipVel(w - 0.12));
       const f: V3 = norm([v[0], v[1] * 0.35, v[2]]);
       const p = add(s.pos, add(mul(f, -13), [0, mix(3.2, 4.2, smooth(126, 127, b)), 0]));
-      const k = smooth(126.35, 127.05, b);
+      const k = smoother(126.7, 127.3, b);
       const t = add(s.pos, mul(f, 14));
       return cam(p, [mix(t[0], 3, k), mix(t[1] + 1, 10, k), mix(t[2], -4, k)], mix(90, 76, k), clamp(-v[0] * 0.0 + noise1(b, 43) * 0.05, -0.2, 0.2));
     },
@@ -434,12 +441,11 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
   { // Frozen explosion: 270 degrees around it, weaving
     start: 133.93, blend: 0.22,
     at: (b) => {
-      const k = smoother(133.7, 138.1, b);
-      const a = -0.35 - k * 1.5 * Math.PI;
-      const R = mix(30, 38, Math.sin(k * Math.PI)) + 5 * Math.sin(k * 9.5);
-      const c: V3 = [-21, 3, -13];
-      const y = 5 + 15 * Math.sin(k * 5.2 + 0.4) - 3 * k;
-      return cam([c[0] + Math.sin(a) * R * -1, c[1] + y, c[2] - Math.cos(a) * R], [c[0] + 4 * Math.sin(k * 6), c[1] + 1.5, c[2] + 3], mix(84, 74, k), 0.16 * Math.sin(k * 7));
+      // From the missile's tail, round the Keeper's back, over its shoulder, and out to the front.
+      const k = mix(smooth(133.7, 138.1, b), clamp((b - 133.7) / 4.4), 0.6);
+      const p = ORBIT.v3(k);
+      const c: V3 = [-24, 6, -28];
+      return cam(p, [c[0] + 3 * Math.sin(k * 6), c[1] + 2 * Math.sin(k * 9), c[2]], mix(78, 72, k), 0.16 * Math.sin(k * 7));
     },
   },
   { // Time slams back; the blast throws us across the room
@@ -448,7 +454,7 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
       const x = Math.max(0, b - 138);
       const k = 1 - Math.exp(-x * 3.2);
       const a = foldEnd();
-      const p: V3 = [mix(a[0], -11, k), mix(a[1], -3, k), mix(a[2], -94, k)];
+      const p: V3 = [mix(a[0], -11, k), mix(a[1], -3, k), mix(a[2], -91, k)];
       const shake = Math.exp(-x * 7) * 0.9;
       return cam(add(p, [Math.sin(x * 71) * shake, Math.sin(x * 83) * shake, 0]), [mix(-20, -3, k), mix(3, 1, k), mix(-10, 0, k)], mix(92, 68, smooth(138.2, 139.8, b)), Math.sin(x * 5) * 0.4 * Math.exp(-x * 2.2));
     },
@@ -457,16 +463,16 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
     start: 139.7, blend: 0.5,
     at: (b) => {
       const k = smoother(139, 148.4, b);
-      return cam([mix(-12, 4.5, k), mix(-4, -1.5, k), mix(-94, -73, k)], [mix(-3, 0, k), mix(1, 0.6, k), 0], mix(68, 58, k), 0.03 * Math.sin(b * 0.8));
+      return cam([mix(-12, 5, k), mix(-1, 5.5, k), mix(-91, -80, k)], [mix(-3, 0, k), mix(9, 3, k), 0], mix(68, 57, k), 0.03 * Math.sin(b * 0.8));
     },
   },
   { // One missile
-    start: 148.12, blend: 0.34,
+    start: 148.6, blend: 0.6,
     at: (b) => {
       const bb = Math.min(b, 149.985);
       const c = missile(6, bb - 0.06);
       const m = missile(6, bb);
-      const p = behind(c, mix(6.5, 4.6, smooth(148.5, 149.8, b)), mix(1.9, 1.1, smooth(148.6, 149.8, b)), mix(1.8, 0.4, smooth(148.4, 149.7, b)));
+      const p = behind(c, mix(6.5, 4.6, smooth(148.5, 149.8, b)), mix(6.5, 1.1, smoother(148.5, 149.5, b)), mix(1.8, 0.4, smooth(148.4, 149.7, b)));
       return cam(p, [m.pos[0], m.pos[1] * 0.4, m.pos[2] + 12], mix(66, 76, smooth(149, 150, b)));
     },
   },
@@ -505,7 +511,7 @@ function foldCam(b: number): CamShot {
   return cam(pos, add(ahead, mul(c.basis.f, 10)), 92);
 }
 
-export function camera(b: number): CamShot {
+function rawCamera(b: number): CamShot {
   const w = worldBar(b);
   let i = 0;
   while (i + 1 < shots.length && b >= shots[i + 1].start - shots[i + 1].blend / 2) i++;
@@ -520,6 +526,58 @@ export function camera(b: number): CamShot {
     basis: slerpB(p.basis, cur.basis, k),
     fov: mix(p.fov, cur.fov, k),
   };
+}
+// ---- Horizon ----------------------------------------------------------------------------------------
+// The shots above say where to look; aiming straight down or whipping round makes "up" flip. So the up
+// vector is worked out once at load: it is carried along with the view, through portals too, and eases
+// back to the shot's own horizon at no more than ROLL_MAX. The camera stays a pure function of time.
+const ROLL_MAX = (150 * Math.PI) / 180; // rad/s, under the brief's 180 degrees
+const ROLL_ACC = (900 * Math.PI) / 180;
+const UP_FROM = 95;
+const UP_STEP = 1 / 360; // bars, 240 a second
+const UP_COUNT = Math.round((152.3 - UP_FROM) / UP_STEP);
+const EYE_ENTRY = 120; // through the pupil: a new place, so a new horizon
+const upTrack = (() => {
+  const out = new Float32Array(UP_COUNT * 3);
+  let up: V3 = [0, 1, 0];
+  let rate = 0;
+  let space = 0;
+  const dt = UP_STEP * BAR;
+  for (let i = 0; i < UP_COUNT; i++) {
+    const b = UP_FROM + i * UP_STEP;
+    const { f, u: want } = rawCamera(b).basis;
+    const s = cameraSpace(b);
+    if (i === 0 || (b >= EYE_ENTRY && b - UP_STEP < EYE_ENTRY)) {
+      up = want;
+      rate = 0;
+    } else if (s > space) up = xform(PORTALS[space].b.basis, xform(invB(PORTALS[space].a.basis), up));
+    space = s;
+    const along = up[0] * f[0] + up[1] * f[1] + up[2] * f[2];
+    const carry = norm(sub(up, mul(f, along)));
+    const side = cross(f, carry);
+    const off = Math.atan2(want[0] * side[0] + want[1] * side[1] + want[2] * side[2], want[0] * carry[0] + want[1] * carry[1] + want[2] * carry[2]);
+    rate += clamp(clamp(off * 7, -ROLL_MAX, ROLL_MAX) - rate, -ROLL_ACC * dt, ROLL_ACC * dt);
+    up = norm(add(mul(carry, Math.cos(rate * dt)), mul(side, Math.sin(rate * dt))));
+    out.set(up, i * 3);
+  }
+  return out;
+})();
+export function camera(b: number): CamShot {
+  const c = rawCamera(b);
+  // In the seat the view belongs to the ship.
+  const free = smooth(104.8, 104.95, b) * (1 - smooth(151.15, 151.36, b));
+  if (free <= 0) return c;
+  const x = clamp((b - UP_FROM) / UP_STEP, 0, UP_COUNT - 1.001);
+  const i = Math.floor(x);
+  const b0 = UP_FROM + i * UP_STEP, b1 = b0 + UP_STEP;
+  // Never blend across a portal or the pupil.
+  const cut = cameraSpace(b0) !== cameraSpace(b1) || (b0 < EYE_ENTRY && b1 >= EYE_ENTRY);
+  const after = cameraSpace(b) === cameraSpace(b1) && (b >= EYE_ENTRY) === (b1 >= EYE_ENTRY);
+  const k = cut ? (after ? 1 : 0) : x - i;
+  const { f, u } = c.basis;
+  const at = (n: number): number => mix(u[n], mix(upTrack[i * 3 + n], upTrack[i * 3 + 3 + n], k), free);
+  const r = norm(cross([at(0), at(1), at(2)], f));
+  return { ...c, basis: { r, u: cross(f, r), f } };
 }
 /** True while the camera sits in the pilot's seat. */
 export const inCockpit = (b: number): boolean => b < 105.0 || b > 151.36;

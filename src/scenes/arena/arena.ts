@@ -164,14 +164,15 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const hatch = w >= 104;
     const beat = f.env.kick;
     const coreR = hatch
-      ? mix(3.2, 4.2, smooth(104.5, 107, w)) * (1 + 0.05 * beat) + 1.1 * smooth(145, 146.5, w) - 3.4 * smooth(150.3, 151.9, w)
+      ? mix(3.2, 4.2, smooth(104.5, 107, w)) * (1 + 0.05 * beat) + 1.1 * smooth(145, 146.5, w)
       : 6;
     const wavePulse = Math.max(0, ...WAVES.map((x) => (b >= x.bar ? Math.exp(-(b - x.bar) * 3) : 0)));
     const coreB = hatch
       ? 0.95 + 0.7 * wavePulse + 0.35 * RIBS.at(w) + 0.25 * beat + (b > 144 && b < 150 ? 0.5 : 0) + 0.25 * Math.exp(-Math.max(0, w - 104) * 3)
       : 0.92 * smooth(95.6, 96.6, b) * (1 - 0.35 * smooth(103.0, 103.1, b));
     const strip = b >= 142 && b < 150 ? 0.4 : 1;
-    a.set([coreR, coreB * (b >= 142 && b < 144 ? 0.8 : 1), smooth(150.3, 151.7, w), 1], 0);
+    // Emptied, the core caves in just before the ship flies through where it was.
+    a.set([coreR * (1 - smoother(150.74, 150.93, w)), coreB * (b >= 142 && b < 144 ? 0.8 : 1), smooth(150.25, 150.82, w), 1], 0);
     const eye = smoother(103.52, 103.8, b);
     a.set([smooth(103.18, 103.5, b), smoother(103.45, 103.85, b), hatch ? 0 : 1, eye], 4);
     const dart = mix(0.5, 0, smoother(103.72, 103.86, b)) * Math.sin(b * 40 > 0 ? 1.2 : 0);
@@ -182,12 +183,12 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const breath = Math.max(...[124, 125, 126].map((k) => smooth(k - 0.18, k + 0.05, b) * (1 - smooth(k + 0.55, k + 0.9, b))));
     a.set([w, PEEL_START, faces, faces * Math.max(0.12, breath)], 12);
     const lamps = b < 104 ? 0.10 * smooth(96, 97, b) : mix(0.1, 0.85, smooth(104.6, 107, b)) * strip;
-    const back = b < 104 ? 0 : mix(0, 1, smooth(105.2, 107, b)) * (b > 142 && b < 150 ? 0 : 1);
+    const back = b < 104 ? 0 : smooth(105.2, 107, b) * (b > 142 && b < 150 ? 0 : 1) * (1 - smooth(150.9, 151.5, b));
     a.set([b, b * 0.55, lamps, back], 16);
     // Three mirror planes sweep in and fold the room shut around the Keeper.
     const planes: readonly [V3, number, number][] = [[norm([0.82, 0.35, 0.28]), 128, 57], [norm([-0.62, 0.62, 0.42]), 130, 52], [norm([0.15, -0.9, 0.4]), 132, 47]];
     planes.forEach(([n, at, dist], i) => {
-      const k = foldEase(b - at) * (1 - smooth(134.2, 138.6, w === b ? b : w + (b >= 138 ? 0 : -9)));
+      const k = foldEase(b - at) * (1 - smooth(134.32, 135.4, w)); // the blast on bar 138 throws the room open again
       a.set([n[0], n[1], n[2], k <= 0.001 ? 1000 : mix(104, dist, k)], 20 + i * 4);
     });
     const sp = cameraSpace(b);
@@ -196,11 +197,11 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       const grow = smoother(p.open, p.open + 0.3, b);
       a.set([...p.a.pos, p.radius * grow, ...p.a.basis.f, grow > 0.01 ? 1 : 0, ...p.a.basis.r, 0, ...p.b.pos, 0, ...p.b.basis.f, 0, ...p.b.basis.r, 0], 32);
     }
-    const ap = b < 119.9 || b > 121 ? -1 : 2.3 * smoother(120.02, 120.45, b);
-    const haze = b < 104 ? 1.3 : b < 142 ? 1.0 : b < 150 ? 1.2 : 1.5;
+    const ap = b < 119.98 || b > 121 ? -1 : mix(0.13, 2.3, smoother(120.0, 120.42, b));
+    const haze = b < 104 ? 1.3 : b < 134 ? 1.0 : b < 142 ? 0.55 : b < 144 ? 1.0 : b < 150 ? 0.16 : 1.1;
     a.set([ap, haze * smooth(95.9, 96.8, b), b < 104 ? 1 : 0.45, smooth(150.4, 151.2, b)], 56);
     a.set([0, 0, 0, step], 60);
-    a.set([-24, 2, -9, 134], 64);
+    a.set([-24, 2, -13, 134], 64);
     a.set([hatch ? 1.0 : 1.25, hatch ? 0.85 : 1, hatch ? mix(1, 0.5, smooth(104.5, 106.5, b)) : 1, smooth(104.2, 105, b)], 68);
     a.set([smooth(150, 151.5, w), smooth(150.25, 152, w), b >= 104 && b < 151.8 ? 1 : 0, arenaDebug.flat ? 1 : 0], 72);
     gpu.queue.writeBuffer(uni, 0, a);
@@ -218,6 +219,18 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       const thrust = b > 150 ? 1.6 : b > 140 && b < 148 ? 0.35 : 0.8 + 0.3 * noise1(b * 9, 2);
       props.push('ship', { pos: s.pos, basis: s.basis, damage: shipDamage(w), emit: 1 });
       for (const e of SHIP.engines) props.push('plume', { pos: add(s.pos, xform(s.basis, e)), basis: s.basis, scale: [0.62, 0.62, 2.2 * thrust], emit: 1.4 });
+      if (portal && b > portal.open + 0.3) { // the same ship, if it can be seen through the hole
+        const g = throughPortal(portal, s);
+        const n = portal.a.basis.f;
+        const v = sub(g.pos, f.cam.pos);
+        const along = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+        const o = sub(portal.a.pos, f.cam.pos);
+        const q = (o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) / along;
+        if (q > 0 && q < 1 && Math.hypot(...sub(mul(v, q), o)) < portal.radius * 0.97) {
+          props.push('ship', { ...g, damage: shipDamage(w), emit: 1 });
+          for (const e of SHIP.engines) props.push('plume', { pos: add(g.pos, xform(g.basis, e)), basis: g.basis, scale: [0.62, 0.62, 2.2 * thrust], emit: 1.4 });
+        }
+      }
     }
     for (let i = 0; i < MISSILE_COUNT; i++) {
       const m = missile(i, w);
@@ -237,7 +250,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     for (const x of BLASTS) {
       const sec = (w - x.bar) * BAR;
       if (sec < 0 || sec > 2.4) continue;
-      const n = Math.min(60, Math.round(10 + x.size * 8));
+      const n = x.bar === 134 ? 14 : Math.min(60, Math.round(10 + x.size * 8));
       for (let i = 0; i < n; i++) {
         const h = (q: number) => hash(i * 13 + q + Math.round(x.bar * 8) * 101);
         const life = 0.35 + 0.9 * h(1) + 0.08 * x.size;
@@ -246,9 +259,11 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         if (age < 0 || age > 1) continue;
         const dir = norm([h(3) - 0.5, h(4) - 0.5, h(5) - 0.5]);
         const run = x.size * (0.5 + 2.6 * h(6)) * (1 - Math.exp(-sec * 5));
-        const size = x.size * (0.35 + 0.75 * h(7)) * Math.pow(age, 0.35) * (1 - age * age);
+        // Never let a puff sit on the lens, and keep the paint splash of bar 134 clear.
+        const at: V3 = add(x.pos, mul(dir, run * (x.bar === 134 ? 0.5 : 1)));
+        const size = x.size * (0.35 + 0.75 * h(7)) * Math.pow(age, 0.35) * (1 - age * age) * (x.bar === 134 ? 0.34 : 1) * smooth(5, 19, Math.hypot(...sub(at, f.cam.pos)));
         const hot = age < 0.16 ? RAMP.WHITE : age < 0.5 ? RAMP.SODIUM : age < 0.78 ? RAMP.TRIM : RAMP.RUST;
-        props.push('puff', { pos: add(x.pos, mul(dir, run)), scale: Math.max(0.01, size), ramp: hot, emit: Math.max(0.05, 1.9 * (1 - age) ** 1.4), id: 200 + (k++ % 50), basis: { r: [1, 0, 0], u: [0, Math.cos(i), Math.sin(i)], f: [0, -Math.sin(i), Math.cos(i)] } });
+        props.push('puff', { pos: at, scale: Math.max(0.01, size), ramp: hot, emit: Math.max(0.05, 1.9 * (1 - age) ** 1.4), id: 200 + (k++ % 50), basis: { r: [1, 0, 0], u: [0, Math.cos(i), Math.sin(i)], f: [0, -Math.sin(i), Math.cos(i)] } });
       }
     }
     // Junk thrown by the blasts, chunky and close to the lens.
@@ -317,7 +332,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       pass.setPipeline(pWalls);
       pass.setBindGroup(1, gWalls.group);
       pass.draw(3);
-      if (b > 119.9 && b < 120.5) {
+      if (b >= 119.98 && b < 120.5) {
         pass.setPipeline(pIris);
         pass.setBindGroup(1, gVol.group);
         pass.draw(3);
@@ -366,10 +381,17 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       if (b >= 104.4 && lit) {
         const on = smooth(104.8, 107, b);
         // Two high lamps behind the Keeper for its outline, one soft low key in front for its face.
+        // While its faces are in the rock, the front lamps step down and one lamp rakes the wall from the side.
+        const rake = smooth(119.9, 120.4, b) * (1 - smooth(127, 128, b));
+        const front = 1 - 0.8 * rake;
+        if (rake > 0) {
+          L.push({ pos: [-74, 6, -46], range: 210, lum: 1500 * rake, ramp: RAMP.WHITE });
+          L.push({ pos: [70, -48, -20], range: 150, lum: 330 * rake, ramp: RAMP.VEIN_C });
+        }
         L.push({ pos: [58, 50, 58], range: 220, lum: 1500 * on, ramp: RAMP.COLD });
         L.push({ pos: [-64, 34, 50], range: 220, lum: 1300 * on, ramp: RAMP.VEIN_A });
-        L.push({ pos: [-30, -26, -70], range: 200, lum: 620 * on, ramp: RAMP.SODIUM });
-        L.push({ pos: [22, 42, -56], range: 200, lum: 520 * on, ramp: RAMP.WHITE });
+        L.push({ pos: [-30, -26, -70], range: 200, lum: 620 * on * front, ramp: RAMP.SODIUM });
+        L.push({ pos: [22, 42, -56], range: 200, lum: 520 * on * front, ramp: RAMP.WHITE });
         // A small lamp follows the ship so it never drowns.
         L.push({ pos: add(s.pos, [2.5, 6, -5]), range: 16, lum: 2.6, ramp: RAMP.WHITE });
       }
@@ -442,7 +464,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
         p.lineLum = 0.75;
       }
       if (b >= 116 && b < 120) {
-        p.persist = 0.42 * smooth(116, 117.5, b);
+        p.persist = 0.42 * smooth(116, 117.5, b) * (1 - smooth(119.6, 119.8, b));
         p.drift = [0, -1.6];
       }
       if (b >= 120 && b < 124) {
@@ -466,7 +488,7 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       if (b >= 143.9 && b < 150) {
         p.line = 1;
         p.lineRamp = RAMP.PHOSPHOR;
-        p.lineLum = 0.7;
+        p.lineLum = 1.2;
         p.bloom = 0.6;
       }
       return f;
@@ -478,19 +500,28 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
   }
 }
 
-/** A 20-sided puff of fire. */
+/** A lumpy, faceted ball of fire: bright knuckles, dark creases. */
 function buildPuff() {
   const m = new MeshBuilder();
   const g = (1 + Math.sqrt(5)) / 2;
   const v = ([[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]] as V3[]).map(norm);
   const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-  for (const [a, b, c] of F) {
-    const n = norm(add(add(v[a], v[b]), v[c]));
-    const cr = sub(v[b], v[a]);
-    const dd = sub(v[c], v[a]);
-    const x: V3 = [cr[1] * dd[2] - cr[2] * dd[1], cr[2] * dd[0] - cr[0] * dd[2], cr[0] * dd[1] - cr[1] * dd[0]];
-    const out = x[0] * n[0] + x[1] * n[1] + x[2] * n[2] > 0;
-    m.tri(v[a], out ? v[b] : v[c], out ? v[c] : v[b], { ramp: RAMP.SODIUM, emit: 1, albedo: 0.05, line: 0 });
+  const lump = (p: V3): number => 0.8 + 0.34 * (0.5 + 0.5 * noise1(p[0] * 2.3 + 3, 61)) * (0.5 + 0.5 * noise1(p[1] * 2.3 + 9, 62)) * 2 + 0.16 * noise1(p[2] * 3.1, 63);
+  const put = (a: V3, b: V3, c: V3): void => {
+    const h = [lump(a), lump(b), lump(c)];
+    const A = mul(a, h[0]), B = mul(b, h[1]), C = mul(c, h[2]);
+    const e = sub(B, A), f = sub(C, A);
+    const x: V3 = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    const out = x[0] * a[0] + x[1] * a[1] + x[2] * a[2] > 0;
+    const n = norm(x);
+    const mean = (h[0] + h[1] + h[2]) / 3;
+    const top = 0.5 + 0.5 * (out ? n[1] : -n[1]);
+    m.tri(A, out ? B : C, out ? C : B, { ramp: RAMP.SODIUM, emit: clamp((mean - 0.78) * 2.2 + 0.42 * top, 0.12, 1), albedo: 0.1, line: 0 });
+  };
+  for (const [i, j, k] of F) {
+    const a = v[i], b = v[j], c = v[k];
+    const ab = norm(add(a, b)), bc = norm(add(b, c)), ca = norm(add(c, a));
+    put(a, ab, ca); put(ab, b, bc); put(ca, bc, c); put(ab, bc, ca);
   }
   return m.build();
 }

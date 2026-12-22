@@ -69,11 +69,13 @@ fn plateTex(mat: u32, uv: vec2f, lp: vec3f, id: u32, ramp0: u32, albedo: f32) ->
     let lum = v.q.y * (0.22 + 0.75 * pulse) * (0.45 + 0.75 * abs(dot(n, view))) + fres * 0.35;
     return GOut(vec4f(lum, lum * 0.35 * pulse, 0.0, dist), vec4u(v.a.x, v.a.x, 0u, 0u), vec4f(octEncode(n), id, 0.0));
   }
-  var l = arenaLit(v.wp, n, view, t.albedo, v.b.y);
+  // Seen through a portal, a plate is still lit where it really is.
+  var lp = v.wp; var lv = view; if (v.thru == 1u) { lp = farPoint(v.wp); n = farDir(n); lv = farDir(view); }
+  var l = arenaLit(lp, n, lv, t.albedo, v.b.y);
   // A cold edge from the lamps behind it. This is what cuts the figure out of the dark.
-  let rim = pow(1.0 - max(dot(n, view), 0.0), 3.0) * smoothstep(-0.2, 0.7, dot(n, normalize(vec3f(0.0, 0.45, 1.0)))) * A.misc.w;
+  let rim = pow(1.0 - max(dot(n, lv), 0.0), 3.0) * smoothstep(-0.2, 0.7, dot(n, normalize(vec3f(0.0, 0.45, 1.0)))) * A.misc.w;
   litAdd(&l, rim * 0.7, COLD, 0.5);
-  if (mat == 7u) { l.lum *= 0.6; }
+  if (mat == 7u) { l.lum *= 0.16; l.tintLum *= 0.16; }
   if (mat == 4u || mat == 3u || mat == 5u) { l.lum = 0.0; l.tintLum = 0.0; }
   if ((F.flags & STRIP_LIGHT) != 0u) { l = Lit(t.albedo * 0.34, 0.0, 255u); }
   l.lum += v.q.x; // hit flash
