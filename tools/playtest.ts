@@ -1,11 +1,11 @@
 // Opens the real page, clicks start and lets it play. Checks that it runs, keeps time and creates nothing late.
-//   node tools/playtest.ts --query "loop=152-177" --seconds 12
+//   node tools/playtest.ts --query "loop=152-177" --seconds 12 [--window 1600x900]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Page } from './browser.ts';
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i].slice(2), process.argv[i + 1]);
-const page = await Page.open('/index.html?debug=1&' + (args.get('query') ?? ''), { width: 1600, height: 900 });
+const page = await Page.open('/index.html?debug=1&' + (args.get('query') ?? ''), { width: Number((args.get('window') ?? '1600x900').split('x')[0]), height: Number((args.get('window') ?? '1600x900').split('x')[1]) });
 const t0 = Date.now();
 let ready = '';
 while (Date.now() - t0 < 60000) {

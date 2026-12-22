@@ -11,16 +11,24 @@ export type MarkerKind =
   | 'blink' // irises blink
   | 'worlds' // two-worlds dissolve begins (value 1 = to the cavern, 0 = back to the mine)
   | 'room' // the pillar loop enters a new room (value = room number 0..3)
-  | 'eyes' // the automap face opens its eyes
-  | 'dive' // the camera dives through the left pupil
+  | 'eyes' // the map has finished folding into our own ship, and it powers up
+  | 'dive' // we dive through its canopy
+  | 'nest' // we fall through the map screen of the next ship inside (value = depth, 1 first)
   | 'missile' // a missile leaves the ship
   | 'impact' // a missile lands (value = strength 0..1)
   | 'crack' // the reactor cracks
   | 'peel' // walls start peeling into the swarm
-  | 'roar' // the Keeper roars (value = strength)
+  | 'roar' // the warship's horn and engines (value = strength)
+  | 'arm' // one of its weapons unfolds and locks (value: 1 lasers, 2 missile racks, 3 plasma cannon)
+  | 'laser' // a burst of laser bolts, one per sixteenth for `dur` (value: 0 left guns, 1 right guns, 2 both)
+  | 'beam' // one continuous cutting beam that sweeps the room for `dur`
+  | 'charge' // the plasma cannon draws in color for `dur`
+  | 'plasma' // it fires. The ball crosses the room in about 0.75 bars.
+  | 'salvo' // it launches homing missiles (value = how many), a few per sixteenth
+  | 'target' // its eye locks onto our ship
   | 'shockwave' // a palette shockwave starts at the Keeper
   | 'liquefy'
-  | 'faces'
+  | 'watch' // eyes open in the rock on every side and follow us
   | 'storm' // wall mouths exhale a texel storm
   | 'fold' // the room folds
   | 'freeze' // world time almost stops
@@ -84,12 +92,14 @@ export const MARKERS: readonly Marker[] = [
   m('room', 85, 2),
   m('room', 87.5, 3),
   m('eyes', 92, 1, 0.5),
-  m('dive', 94, 1, 2),
+  m('dive', 93, 1, 1),
+  ...[94, 94.5, 94.75, 95, 95.125, 95.25].map((b, i) => m('nest', b, i + 1)), // each fall is faster than the last
   // Scene 5
   m('missile', 102),
   m('impact', 103, 1),
   m('crack', 103.25, 1, 0.5),
-  // Scene 6: color phase
+  // Scene 6. The reactor was the heart of a warship. What it fires, and when, is listed at the end.
+  // Color phase
   m('peel', 104, 1, 3),
   m('roar', 104, 0.7),
   m('shockwave', 104.5, 1, 1.5), // reaches the ship on bar 105 and knocks us out of the cockpit
@@ -106,7 +116,7 @@ export const MARKERS: readonly Marker[] = [
   // texture phase
   m('roar', 116, 0.9),
   m('liquefy', 116, 1, 4),
-  m('faces', 120, 1, 4),
+  m('watch', 120, 1, 4),
   m('storm', 124, 1, 1),
   m('storm', 125, 1, 1),
   m('storm', 126, 1, 1),
@@ -129,6 +139,40 @@ export const MARKERS: readonly Marker[] = [
   m('missile', 148),
   m('impact', 150, 1),
   m('drain', 150.25, 1, 1.75),
+  // The warship's weapons
+  m('arm', 105.5, 1, 0.5),
+  m('arm', 106, 2, 0.5),
+  m('arm', 106.5, 3, 0.5),
+  m('laser', 108.5, 0, 0.5),
+  m('laser', 109, 1, 0.5),
+  m('laser', 109.5, 2, 0.5), // shoots down our first missile
+  m('laser', 111, 0, 0.5),
+  m('laser', 111.5, 1, 0.5),
+  m('laser', 112.5, 2, 0.5),
+  m('laser', 114.5, 2, 0.5),
+  m('charge', 116, 1, 3),
+  m('plasma', 119), // its splash on the wall opens the eyes
+  m('target', 120.5, 1, 1.5),
+  m('beam', 122, 1, 1.5),
+  m('salvo', 124, 8, 0.5),
+  m('salvo', 125, 12, 0.5),
+  m('salvo', 126, 16, 0.5),
+  m('laser', 128.25, 0, 0.5), // out through one wall, back in through another
+  m('laser', 129, 1, 0.5),
+  m('salvo', 130.5, 6, 0.25),
+  m('laser', 131, 2, 0.5),
+  m('charge', 132, 1, 1),
+  m('plasma', 133.25), // our missile meets it in the middle on bar 134
+  m('laser', 138.5, 2, 0.5),
+  m('laser', 139.25, 2, 0.5),
+  m('laser', 140.5, 0, 0.5),
+  m('salvo', 141.25, 4, 0.25),
+  m('charge', 142.25, 1, 0.75),
+  m('plasma', 143, 0.7),
+  m('laser', 144.5, 2, 0.5), // vector lasers
+  m('laser', 146, 1, 0.25), // half its guns are dead
+  m('laser', 148.5, 2, 0.5), // everything it has left, at our last missile
+  m('laser', 149.25, 2, 0.5),
   // Scene 7
   m('countdown', 152, 256),
   m('burst', 153.5),
