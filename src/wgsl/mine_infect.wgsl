@@ -6,19 +6,29 @@
 fn titlePaint(m: ptr<function, Mat>, tone: f32, x: f32, y: f32) {
   (*m).ramp = STEEL; (*m).ramp2 = 0u; (*m).mask = 0.0; (*m).emit = 0.0;
   if (tone > 0.995) { // bulbs: all one warm white. A few are dead, one cannot decide.
-    let i = floor((x * 0.5 + 0.5) * 37.4 - 0.4) + 50.0 * step(0.0, y); let h = hash11(i + 2.0);
+    let u = x * 0.5 + 0.5; let i = floor(u * U.boot.z - 0.4) + 50.0 * step(0.0, y); let h = hash11(i + 2.0);
     (*m).ramp = SODIUM; (*m).albedo = 0.35;
     (*m).emit = select(1.15, 0.02, h < 0.14);
     if (h > 0.95) { (*m).emit = 1.2 * step(0.35, noise3(vec3f(F.world * 9.0, i, 0.0))); }
+    if (u > U.boot.x) { (*m).emit = 0.0; } // still loading
     return;
   }
-  if (tone < 0.42 || abs(y) > 0.74) { return; }
-  let c = (x - U.vein.w) / 0.526; // COLOR, five equal cells
-  if (abs(c) < 1.0) {
-    let k = u32(clamp((c * 0.5 + 0.5) * 5.0, 0.0, 4.0));
-    (*m).ramp = array<u32, 5>(VEIN_A, SODIUM, ACID, VEIN_B, VEIN_C)[k];
-    (*m).albedo *= 0.9; (*m).emit = 0.05 + 0.15 * (*m).albedo;
-  } else if (abs(x) < 0.97) { (*m).ramp = HULL; (*m).emit = 0.10 * (*m).albedo; }
+  if (tone < 0.42 || abs(y) > 0.74 || abs(x) > 0.94) { return; }
+  // Eight letters, eight bits: color drains out of the word from left to right.
+  var k = 0u;
+  for (var i = 0u; i < 7u; i++) { k += select(0u, 1u, x > U.letters[i / 4u][i % 4u]); }
+  (*m).ramp = array<u32, 8>(VEIN_A, SODIUM, ACID, VEIN_B, VEIN_C, COLD, HULL, WHITE)[k];
+  let on = f32((u32(U.boot.y) >> (7u - k)) & 1u);
+  (*m).albedo *= mix(0.22, 0.9, on); (*m).emit = on * (0.05 + (0.15 + U.boot.w) * (*m).albedo);
+}
+/** The number painted across the steel beside the mouth: worn paint, so the plates show through. */
+fn facadePaint(m: ptr<function, Mat>, x: f32, y: f32) {
+  let q = (vec2f(x, -y) - vec2f(U.paintAt.x, -U.paintAt.y)) / max(U.paintAt.zw, vec2f(0.001)) * 0.5 + 0.5;
+  if (U.paint.z <= 0.0 || any(q < vec2f(0.0)) || any(q >= vec2f(1.0))) { return; }
+  let v = textureLoad(signs, vec2i(U.paint.xy + floor(q * U.paint.zw)), 0).r;
+  if (v < 0.4) { return; }
+  (*m).ramp = HAZARD; (*m).mask = 0.0; (*m).emit = 0.0;
+  (*m).albedo = clamp(0.30 + 0.75 * (*m).albedo, 0.0, 0.85);
 }
 
 // ---- Veins ----------------------------------------------------------------------------------------

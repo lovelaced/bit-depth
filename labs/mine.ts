@@ -9,7 +9,7 @@ import { createMaterials, LAYER } from '../src/world/materials.ts';
 
 indexedLab(async (gpu) => {
   const w = buildMine();
-  const buffers = new MineBuffers(gpu, w.mine, LAYER, new Map());
+  const buffers = new MineBuffers(gpu, w.mine, LAYER, { data: new Uint8Array(), rects: new Map(), letters: new Map() });
   const layer = await MineLayer.create(gpu, buffers);
   return {
     layers: [layer],

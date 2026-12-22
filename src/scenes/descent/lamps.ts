@@ -58,7 +58,7 @@ export function lamps(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
     // Power comes back from near to far.
     const back = bar >= 39.5 ? smooth(0, 0.02, bar - 39.5 - clamp(ahead, 0, 90) * 0.0022) : 1;
     if (bar > 39.5) k = 2.1;
-    return k * tired * (still || bar >= 31 && bar < 33 ? 1 : dip(t, n, ahead)) * back;
+    return (ctx.prelude?.power ?? 1) * k * tired * (still || bar >= 31 && bar < 33 ? 1 : dip(t, n, ahead)) * back;
   };
 }
 

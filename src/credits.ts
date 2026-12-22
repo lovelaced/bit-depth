@@ -1,7 +1,8 @@
 // Every name that appears on screen comes from this file.
 // Do not invent groups or people.
 
-export const TITLE = 'LAST COLOR OUT';
+/** Eight letters, one for each bit of a 256-color picture. */
+export const TITLE = 'BIT DEPTH';
 
 export const CREDITS: readonly { role: string; name: string }[] = [
   { role: 'a demo by', name: 'jet' },

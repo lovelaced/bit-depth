@@ -1,22 +1,19 @@
 :root { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-body { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #cbb89c; }
-#screen { position: fixed; inset: 0; margin: auto; display: block; image-rendering: pixelated; visibility: hidden; }
-body.playing #screen { visibility: visible; }
-#boot { position: fixed; inset: 0; margin: auto; width: min(40rem, 88vw); height: fit-content; }
-#boot h1 svg { display: block; width: 100%; height: auto; }
-#boot h1 { margin: 0 0 2rem; font-size: clamp(2.2rem, 7vw, 4.4rem); line-height: 1; letter-spacing: -0.04em; color: #ff9a3c; font-weight: 700; }
-#boot p { margin: 0 0 .6rem; }
-#bar { height: 12px; background: #1c1410; margin: 0 0 1.6rem; }
-#bar i { display: block; height: 100%; width: 0; background: repeating-linear-gradient(90deg, #ff9a3c 0 10px, #1c1410 10px 12px); }
-#start { font: inherit; font-size: 1.2rem; padding: .7rem 1.4rem; border: 0; background: #ff9a3c; color: #140c06; cursor: pointer; margin: 0 0 1.2rem; }
-#start:disabled { background: #3a2a1e; color: #7d6a55; cursor: default; }
-#start:focus-visible { outline: 3px solid #7fd6ff; outline-offset: 3px; }
-#boot .warn { color: #e6d9c4; border-left: 4px solid #ff9a3c; padding-left: 1rem; margin-bottom: 1.2rem; }
-#boot .small { color: #8a7862; }
+canvas { image-rendering: pixelated; }
+#screen { position: fixed; inset: 0; margin: auto; display: block; visibility: hidden; }
+body.live #screen, body.playing #screen { visibility: visible; }
+/* Everything on the start screen is drawn on this canvas, on the demo's own pixel grid. */
+#ink { position: fixed; pointer-events: none; }
+/* The same words as real text, for screen readers. */
+#boot h1, #boot p { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#start { position: fixed; margin: 0; padding: 0; border: 0; background: none; color: transparent; font-size: 1px; cursor: pointer; }
+#start:focus { outline: none; }
+#start:focus-visible { outline: 2px solid #9fe3c0; outline-offset: -4px; }
+body:has(#start:not(:disabled):not([hidden])) { cursor: pointer; }
 body.playing #boot { display: none; }
-body.playing { cursor: none; }
+body.playing { cursor: none !important; }
 #debug { position: fixed; left: 0; right: 0; bottom: 0; background: #000c; color: #fff; font-size: 12px; padding: 6px 10px; cursor: default; }
 #debug input[type=range] { width: 100%; }
 #debug canvas { width: 100%; height: 70px; display: block; }

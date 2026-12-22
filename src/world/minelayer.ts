@@ -9,6 +9,8 @@ import type { Basis, V3 } from '../engine/math.ts';
 import { IDENT, xform } from '../engine/math.ts';
 import { DOOR, FLAG } from './mine.ts';
 import type { Mat, Mine } from './mine.ts';
+import { FILESIZE_AT } from './filesize.ts';
+import type { SignAtlasData } from './lettering.ts';
 
 const SEG_FLOATS = 84;
 const MAT_ORDER: Mat[] = [
@@ -64,6 +66,8 @@ export interface MineFx {
   ooze: [number, number, number, number];
   /** Drift of the marbling, extra wave height in meters, light in the access doors. */
   ooze2: [number, number, number];
+  /** Title sign: share of its bulbs lit, which letters are lit (8 bits, first letter highest), extra glow. */
+  boot: [number, number, number];
   /** Segment that contains the camera, and the transform from camera space into it. */
   startSeg: number;
   toSeg: { pos: V3; basis: Basis };
@@ -76,10 +80,10 @@ export const defaultFx = (): MineFx => ({
   pulses: [], breatheAt: 0, breathe: 0, infect: 0, melt: 0, liquid: 0, wet: 0.6, flow: 0, dry: 0, outside: 0,
   hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, white: 0, pipeGlow: 1, crumble: 0, fire: 0,
   vein: [0, 0, 0], eye: [0.62, 1.8, RAMP.ACID, RAMP.SODIUM], panel: [4, 0.37, 0.27], ooze: [0, 0, 0, 0], ooze2: [0, 0, 0],
+  boot: [1, 255, 0],
   startSeg: 0, toSeg: { pos: [0, 0, 0], basis: IDENT }, door: () => 1, lamp: () => 1, flash: () => 0,
 });
 
-export interface SignRect { x: number; y: number; w: number; h: number }
 
 export class MineBuffers {
   readonly layout: GPUBindGroupLayout;
@@ -89,13 +93,11 @@ export class MineBuffers {
   private dyn: GPUBuffer;
   private uni: GPUBuffer;
   private dynData: Float32Array;
-  /** Half width of COLOR in the title sign, as a fraction of the sign. */
-  titleHalf = 0.2;
-  /** Center of COLOR in the title sign, -1..1. The word is not quite in the middle. */
-  titleMid = 0.048;
-  private u = new Float32Array(32 + 20 + 4 + 12 + 20 + 96);
+  /** Bulbs per row of the title sign. */
+  private bulbs = 1;
+  private u = new Float32Array(32 + 20 + 4 + 12 + 20 + 96 + 20);
 
-  constructor(gpu: Gpu, mine: Mine, materialLayers: Record<string, number>, signRects: Map<string, SignRect>) {
+  constructor(gpu: Gpu, mine: Mine, materialLayers: Record<string, number>, signs: SignAtlasData) {
     this.gpu = gpu;
     this.mine = mine;
     const d = gpu.device;
@@ -144,7 +146,7 @@ export class MineBuffers {
       ui[o + 2] = s.sideWall;
       ui[o + 3] = s.sign?.wall ?? 9;
       o += 4;
-      const r = s.sign && signRects.get(s.sign.text);
+      const r = s.sign && signs.rects.get(s.sign.text);
       if (s.sign && r) {
         data.set([r.x, r.y, r.w, r.h], o);
         // One sign texel is one wall texel, 6.25 cm.
@@ -158,6 +160,16 @@ export class MineBuffers {
     this.dynData = new Float32Array(n * 4);
     this.dyn = d.createBuffer({ label: 'seg-dyn', size: n * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.uni = d.createBuffer({ label: 'mine-u', size: this.u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const title = signs.rects.get('title');
+    const letters = signs.letters.get('title') ?? [];
+    if (title) {
+      this.bulbs = title.w / 10;
+      letters.slice(0, -1).forEach((l, i) => {
+        this.u[184 + i] = (((l.x + l.w + letters[i + 1].x) / 2 - title.x) / title.w) * 2 - 1;
+      });
+    }
+    const paint = signs.rects.get('filesize');
+    if (paint) this.u.set([paint.x, paint.y, paint.w, paint.h, ...FILESIZE_AT, (paint.w * 0.0625) / 2, (paint.h * 0.0625) / 2], 196);
     MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 88 + i * 4));
     const vis = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE;
     this.layout = d.createBindGroupLayout({
@@ -206,14 +218,13 @@ export class MineBuffers {
     u[50] = fx.startSeg;
     u[51] = fx.white;
     const { r, u: up, f } = fx.toSeg.basis;
-    u[52] = this.titleHalf;
     u[53] = fx.pipeGlow;
     u[54] = fx.crumble;
     u[55] = fx.fire;
     // Rows of the rotation that takes camera space into the starting segment.
     u.set([r[0], up[0], f[0], fx.toSeg.pos[0], r[1], up[1], f[1], fx.toSeg.pos[1], r[2], up[2], f[2], fx.toSeg.pos[2]], 56);
     u.set(fx.vein, 68);
-    u[71] = this.titleMid;
+    u.set([fx.boot[0], fx.boot[1], this.bulbs, fx.boot[2]], 192);
     u.set(fx.eye, 72);
     u.set(fx.panel, 76);
     u.set(fx.ooze, 80);

@@ -7,6 +7,7 @@ import { dress } from './descent/dressing.ts';
 import { breathe, infect, watch } from './descent/infect.ts';
 import { dimCockpit, doorGlow, lamps, swayHeadlight } from './descent/lamps.ts';
 import { look } from './descent/looks.ts';
+import { prelude } from './descent/prelude.ts';
 import { veins } from './descent/veins.ts';
 
 export async function createDescent(ctx: Ctx): Promise<Scene> {
@@ -27,6 +28,7 @@ export async function createDescent(ctx: Ctx): Promise<Scene> {
       watch(ctx, fx, t);
       infect(s, fx, t);
       dimCockpit(s, bar);
+      if (ctx.prelude) prelude(ctx, s, fx, ctx.prelude);
       return s;
     },
   };

@@ -6,18 +6,21 @@ import { renderSoundtrack } from './audio/render.ts';
 import { Demo } from './demo.ts';
 import type { DemoOptions } from './demo.ts';
 import { BAR, DURATION, SAMPLE_RATE } from './timeline.ts';
-import { TITLE } from './credits.ts';
+import { internalSize } from './engine/indexed.ts';
 import { DebugPanel } from './ui/debug.ts';
-import { drawTitle } from './ui/title.ts';
+import { LEAD, StartScreen } from './ui/start.ts';
 
 const q = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('screen');
+/** Everything we ship, zipped, in KB. The build writes it into the page (see vite.config.ts). */
+const filesize = document.documentElement.dataset.kb || undefined;
 const options = (): DemoOptions => ({
   quality: (['low', 'medium', 'high'].includes(q.get('quality') ?? '') ? q.get('quality') : 'high') as DemoOptions['quality'],
   rawIndex: q.get('debug') === 'indices',
   skipExit: q.has('noexit'),
   tolerant: q.has('harness'),
+  filesize,
 });
 
 /** The largest 16:9 picture that fits, in device pixels. */
@@ -28,19 +31,6 @@ function outputSize(): [number, number] {
   let w = Math.min(W, Math.floor((H * 16) / 9));
   w -= w % 16;
   return [w, (w * 9) / 16];
-}
-
-function fit(w: number, h: number): void {
-  const k = Math.min(innerWidth / w, innerHeight / h);
-  canvas.style.width = `${w * k}px`;
-  canvas.style.height = `${h * k}px`;
-}
-
-function say(text: string): void {
-  $('status').textContent = text;
-}
-function progress(x: number): void {
-  ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(x * 100)}%`;
 }
 
 async function harness(gpu: Gpu): Promise<void> {
@@ -176,42 +166,49 @@ async function harness(gpu: Gpu): Promise<void> {
   });
 }
 
+let start: StartScreen | undefined;
+
 async function boot(): Promise<void> {
-  drawTitle($('title'), TITLE);
-  let lost = false;
-  const gpu = await requestGpu((why) => {
-    lost = true;
-    document.body.classList.remove('playing');
-    say(`The graphics device stopped responding. Reload the page to start again. (${why})`);
-    $('start').hidden = true;
-  });
-  if (q.has('harness')) return harness(gpu);
+  if (q.has('harness')) return harness(await requestGpu(() => {}));
 
   const [w, h] = outputSize();
   canvas.width = w;
   canvas.height = h;
-  fit(w, h);
-  addEventListener('resize', () => fit(w, h));
+  if (filesize) $('about').textContent = `4 minutes 48 seconds in ${filesize} KB, zipped.`;
+  start = new StartScreen(canvas, internalSize(w, h), { w, h });
+  start.say('Getting the mine ready');
+  let lost = false;
+  const gpu = await requestGpu((why) => {
+    lost = true;
+    console.warn(`graphics device lost: ${why}`);
+    start!.fail('The graphics card stopped responding. Reload the page to start again.');
+  });
   const ctx = canvas.getContext('webgpu')!;
   ctx.configure({ device: gpu.device, format: gpu.canvasFormat });
 
   let pg = 0;
   let pa = 0;
-  const show = () => progress(pg * 0.35 + pa * 0.65);
+  const show = () => start!.progress(pg * 0.35 + pa * 0.65);
   const silent = q.has('still') || q.has('mute');
-  const [demo, sound] = await Promise.all([
-    Demo.create(gpu, w, h, options(), [gpu.canvasFormat], (a, b) => { pg = a / b; show(); }),
-    silent ? null : renderSoundtrack((x) => { pa = x; say('Writing the soundtrack'); show(); }),
-  ]);
-  progress(1);
-  // Draw a few moments from every scene so the first real frame of each is not the slow one.
-  for (const b of [1, 20, 45, 60, 66, 76, 90, 98, 110, 130, 146, 154, 173, 178, 188]) demo.render(b * BAR, ctx.getCurrentTexture().createView(), gpu.canvasFormat);
-  await gpu.queue.onSubmittedWorkDone();
-  demo.renderer.resetHistory();
-  gpu.late.sealed = true;
-
   const still = q.get('still');
+  const buildDemo = async (): Promise<Demo> => {
+    const demo = await Demo.create(gpu, w, h, options(), [gpu.canvasFormat], (a, b) => { pg = a / b; show(); });
+    // Draw a few moments from every scene, out of sight, so the first real frame of each is not the slow one.
+    const out = gpu.device.createTexture({ label: 'warm-up', size: [w, h], format: gpu.canvasFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+    for (const b of [1, 20, 45, 60, 66, 76, 90, 98, 110, 130, 146, 154, 173, 178, 188]) demo.render(b * BAR, out.createView(), gpu.canvasFormat);
+    await gpu.queue.onSubmittedWorkDone();
+    out.destroy();
+    demo.renderer.resetHistory();
+    gpu.late.sealed = true;
+    if (still === null) start!.attach(demo, (t) => demo.render(t, ctx.getCurrentTexture().createView(), gpu.canvasFormat));
+    return demo;
+  };
+  const [demo, sound] = await Promise.all([
+    buildDemo(),
+    silent ? null : renderSoundtrack((x) => { pa = x; start!.say('Writing the soundtrack'); show(); }),
+  ]);
   if (still !== null) {
+    start.close();
     document.body.classList.add('playing');
     demo.seekRender(Number(still), ctx.getCurrentTexture().createView(), gpu.canvasFormat);
     return;
@@ -219,20 +216,17 @@ async function boot(): Promise<void> {
 
   const startBar = Number(q.get('bar') ?? 0);
   const loop = q.get('loop')?.split('-').map(Number);
-  say('Ready');
-  const btn = $<HTMLButtonElement>('start');
-  btn.disabled = false;
-  btn.focus();
-
-  btn.addEventListener('click', () => {
+  // Copying 288 seconds of sound takes a moment, so do it before the click.
+  const buf = new AudioBuffer({ numberOfChannels: 2, length: Math.round(DURATION * SAMPLE_RATE), sampleRate: SAMPLE_RATE });
+  if (sound) {
+    buf.copyToChannel(sound.left as Float32Array<ArrayBuffer>, 0);
+    buf.copyToChannel(sound.right as Float32Array<ArrayBuffer>, 1);
+  }
+  void start.ready().then(() => {
     if (!q.has('debug')) void document.documentElement.requestFullscreen?.().catch(() => {});
     document.body.classList.add('playing');
+    start!.launch();
     const ac = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'playback' });
-    const buf = ac.createBuffer(2, Math.round(DURATION * SAMPLE_RATE), SAMPLE_RATE);
-    if (sound) {
-      buf.copyToChannel(sound.left as Float32Array<ArrayBuffer>, 0);
-      buf.copyToChannel(sound.right as Float32Array<ArrayBuffer>, 1);
-    }
     let node: AudioBufferSourceNode | undefined;
     let base = 0; // audio clock time at which song time is `from`
     let from = 0;
@@ -251,7 +245,10 @@ async function boot(): Promise<void> {
       node.start(base, t);
       demo.renderer.resetHistory();
     };
-    playFrom(loop ? a : startBar * BAR);
+    // From the top, the last bar of the song leads in.
+    let leading = !loop && startBar === 0;
+    playFrom(loop ? a : leading ? DURATION - LEAD : startBar * BAR);
+    if (!leading) start!.close();
     let paused: number | null = null;
     /** What the listener is hearing right now. */
     const songTime = (): number => {
@@ -293,7 +290,12 @@ async function boot(): Promise<void> {
     const frame = () => {
       if (lost) return;
       const t = songTime();
-      if (t !== last) {
+      if (leading && t < DURATION - LEAD - 0.1) {
+        leading = false;
+        start!.close();
+      }
+      if (leading) start!.lead(t);
+      else if (t !== last) {
         demo.render(t, ctx.getCurrentTexture().createView(), gpu.canvasFormat);
         demo.renderer.pollTiming();
       }
@@ -302,14 +304,12 @@ async function boot(): Promise<void> {
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
-  }, { once: true });
+  });
 }
 
 boot().catch((e) => {
   labFailed(e);
-  if (e instanceof NoWebGpuError) {
-    say('This demo needs WebGPU, and this browser does not offer it. A current desktop version of Chrome, Edge or Safari will work.');
-  } else say(`Something went wrong while loading: ${e instanceof Error ? e.message.split('\n')[0] : e}`);
-  $('bar').hidden = true;
-  $('start').hidden = true;
+  start?.fail(e instanceof NoWebGpuError
+    ? 'This demo needs WebGPU, and this browser does not offer it. A current desktop version of Chrome, Edge or Safari will work.'
+    : `Something went wrong while loading: ${e instanceof Error ? e.message.split('\n')[0] : e}`);
 });

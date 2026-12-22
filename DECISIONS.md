@@ -4,7 +4,9 @@ Departures from the build brief, and choices it left open.
 
 ## Settled with jet
 
-- The title is spelled **Last Color Out**. All on-screen copy is American English.
+- The demo is called **Bit Depth** (jet, Dec 22; it was Last Color Out). A drill bit, how deep the mine goes, and the number of
+  bits in a color or a sound. The eight letters on the sign are eight bits, and color drains out of them from left to right.
+  All on-screen copy is American English.
 - Credits read "jet, with Claude".
 - The look is meant to be **very reminiscent of the 1995 six-degrees-of-freedom mine shooters**: segments that read as
   skewed cubes, hard angular walls, large nearest-neighbor texels, wall panels with built-in lights, side passages that
@@ -37,6 +39,11 @@ Departures from the build brief, and choices it left open.
 - **Exit bar 176:** in the last tenth of bar 175 the light eats the cockpit too, so the frame is fully white on the downbeat.
   The camera leaves the ship inside that white-out.
 
+- **The start screen is the opening shot with the power off.** The letters of the title count from 0 to 255 in binary while the
+  demo loads, the bulbs show the same progress, and the ship's lamp follows the pointer. A click plays the last bar of the
+  song while the lights strike back on, and runs into bar 0 without a cut. All text is drawn in the mine's own pixel letters.
+- **The file size is painted on the wall beside the mouth**, on the start screen and in the demo. It is the gzip size of every
+  built file added together, in units of 1,024 bytes, and the build writes it (`vite.config.ts`).
 - **No faces** (jet, Dec 22). The brief's sleeping face on the map, the Keeper's face and the faces in the rock are gone.
   The mine now folds into our own ship, and we fall through ship after ship into the reactor. Eyes stay: the eye doors, the
   eye in the cracked reactor, and eyes in the rock at bars 120-123.

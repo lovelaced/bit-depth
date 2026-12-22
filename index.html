@@ -1,20 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-kb="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Last Color Out</title>
+<title>Bit Depth</title>
 <link rel="stylesheet" href="./src/ui/boot.css">
 </head>
 <body>
 <canvas id="screen"></canvas>
+<canvas id="ink" aria-hidden="true"></canvas>
 <main id="boot">
-  <h1 id="title">Last Color Out</h1>
+  <h1>Bit Depth</h1>
   <p id="status" role="status">Getting the mine ready</p>
-  <div id="bar"><i></i></div>
-  <button id="start" disabled>Click to start</button>
-  <p class="warn">Heads up: this demo strobes hard and moves fast. If you or anyone watching has photosensitive epilepsy, please skip it.</p>
-  <p class="small">4 minutes 48 seconds. Best on a big screen with the sound up.</p>
+  <p id="about">4 minutes 48 seconds.</p>
+  <p id="warning">It strobes hard. Please skip it if anyone here has photosensitive epilepsy.</p>
+  <button id="start" aria-describedby="about warning" disabled>Click to start</button>
 </main>
 <script type="module" src="./src/main.ts"></script>
 </body>

@@ -9,12 +9,9 @@
 - **Soundtrack:** all 192 bars, mixed. The audio tests pass, but no one has listened to it critically yet.
 - **Acceptance tests:** `npm test` runs the brief's table, minus flash safety, which jet dropped.
 
-## Being rebuilt (jet's notes, Dec 22)
-
-- **Our ship and cockpit:** sleek and low, close to the original Descent ship or better.
-- **Map scene (88-96):** the mine folds into our own ship, and we fall through ship after ship. Replaces the face.
-- **Boss (96-152):** a warship with lasers, missiles and plasma, and more bullet time. Replaces the Palette Keeper.
-- **Sound** for all of the above.
+- **Rebuilt on Dec 22 from jet's notes:** our ship and cockpit, the map scene (the mine folds into our own ship), the boss
+  (a warship with lasers, missiles and plasma), and the sound for all of them.
+- **Start screen:** the opening shot with the power off, with the zipped size painted on the wall.
 
 ## Known faults
 
@@ -28,8 +25,7 @@
 
 ## Next
 
-1. Merge the rebuilt scenes, check the joins at bars 88, 96 and 152, run the full tests.
-2. Remove the last unused calm-mode fields.
-3. Quality tiers with a startup benchmark.
-4. Polish, four bars at a time.
-5. README, soundtrack WAV, one still per scene.
+1. Remove the last unused calm-mode fields.
+2. Quality tiers with a startup benchmark.
+3. Polish, four bars at a time.
+4. README, soundtrack WAV, one still per scene.

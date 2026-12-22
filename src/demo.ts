@@ -25,12 +25,13 @@ import { LAYER, createMaterials } from './world/materials.ts';
 import { buildMine } from './world/route.ts';
 import { addPickups } from './meshes/pickups.ts';
 import { registerProps } from './scenes/props.ts';
-import { createSignAtlas } from './world/lettering.ts';
+import { createSignAtlas, defaultSigns } from './world/lettering.ts';
 
 export interface DemoOptions {
-  calm?: boolean; // unused: goes once labs/automap.ts stops passing it
   quality: 'low' | 'medium' | 'high';
   rawIndex: boolean;
+  /** Size of the whole demo in KB, painted on the wall beside the mine mouth. */
+  filesize?: string;
   /** Leave out the exit scene, for quick captures of everything else. */
   skipExit?: boolean;
   /** Capture tools only: replace a scene that fails to build with the descent, and say so. */
@@ -73,13 +74,10 @@ export class Demo {
       return v;
     });
     const materials = await step(createMaterials(gpu));
-    const signs = createSignAtlas(gpu);
+    const signs = createSignAtlas(gpu, defaultSigns(opts.filesize));
     const shared = new Shared(gpu, materials.tex, signs.tex);
     const world = buildMine();
-    const buffers = new MineBuffers(gpu, world.mine, LAYER, signs.rects);
-    const title = signs.rects.get('title')!;
-    const color = signs.letters.get('title')!.slice(4, 9);
-    if (color.length === 5) buffers.titleHalf = (color[4].x + color[4].w - color[0].x) / title.w;
+    const buffers = new MineBuffers(gpu, world.mine, LAYER, signs);
     const mine = await step(MineLayer.create(gpu, buffers));
     const props = new MeshLayer(gpu);
     props.add('block', buildBlock(), 480);

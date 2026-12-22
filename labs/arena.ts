@@ -31,7 +31,7 @@ indexedLab(async (gpu, shared) => {
   const layers: Layer[] = [...arena.layers(0)];
   let mine: MineLayer | null = null;
   if (withMine) {
-    const m = await MineLayer.create(gpu, new MineBuffers(gpu, world.mine, LAYER, signs.rects));
+    const m = await MineLayer.create(gpu, new MineBuffers(gpu, world.mine, LAYER, signs));
     mine = m;
     const on = (bar: number) => bar >= EXIT_OPEN;
     layers.push({

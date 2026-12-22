@@ -24,15 +24,18 @@ struct MineU {
   outside: f32, hurt: f32, exitAperture: f32, veins: f32,
   look: vec4f,                                     // where the eyes look (portal plane), blink, dread
   shipS: f32, gfx: f32, startSeg: f32, white: f32, // white: the yard floods with light (escape)
-  title: vec4f,                                    // half width of the word COLOR in the title sign, pipe glow, crumble, fire
+  title: vec4f,                                    // free, pipe glow, crumble, fire
   toSegR: vec4f, toSegU: vec4f, toSegF: vec4f,     // camera space to the starting segment: rows, w = offset
   // Scenes 1 to 3 (see mine_infect.wgsl). All zero elsewhere.
-  vein: vec4f,                                     // texels stripped off each side of a seam, resting glow, share awake, center of COLOR in the title
+  vein: vec4f,                                     // texels stripped off each side of a seam, resting glow, share awake, free
   eye: vec4f,                                      // pupil radius, iris radius, iris ramp, fleck ramp
   panel: vec4f,                                    // breathing panel: half length m, center and half height across the wall
   ooze: vec4f,                                     // meters the melt has run, rivers, marble, chrome (0..1)
   ooze2: vec4f,                                    // marble drift, wave height, access door light, free
   mat: array<vec4f, 24>,                           // texture layer, ramp, second ramp, gloss
+  letters: array<vec4f, 2>,                        // title sign: right edge of each letter's cell, -1..1
+  boot: vec4f,                                     // title sign: share of bulbs lit, letters lit (8 bits), bulbs per row, extra glow
+  paint: vec4f, paintAt: vec4f,                    // number painted on the facade: atlas rect in texels; center x, y, half width, half height in m
 }
 @group(MINE_GROUP) @binding(0) var<storage, read> segs: array<Seg>;
 @group(MINE_GROUP) @binding(1) var<storage, read> dyn: array<vec4f>; // door open 0..1, lamp level, flash, numeral glow

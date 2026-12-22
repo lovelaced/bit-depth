@@ -261,8 +261,8 @@ const LARGE: Record<string, string> = {
   U: 'C3C3C3C3C3C3C3C3C3E77E3C', V: 'C3C3C3C3C3C3C366667E3C18', W: 'C3C3C3C3C3DBDBDBFFFFE7C3', X: 'C3C3E7663C18183C66E7C3C3',
   Y: 'C3C3C3E77E3C001818181818', Z: 'FFFF03070E1C3870E0C0FFFF',
   '0': '3C7EE7C3C3DBDBC3C3E77E3C', '1': '3070F0B03030303030303030', '2': '3C7EE7C303070E1C3870FFFF', '3': '3C7EE703031E1E0303E77E3C',
-  '4': 'C6C6C6C6C6C6FFFF00060606', '5': 'FFFFC0C0DCDE070303E77E3C', '6': '3C7EE7C0C0DCDEC7C3E77E3C', '7': 'FFFF030306060C0C18181818',
-  '8': '3C7EC3C3C33C3CC3C3C37E3C', '9': '3C7EE7C3E37B3B0303E77E3C',
+  '4': 'C6C6C6C6C6C6FFFF00060606', '5': 'FFFFC0C0FCFE070303E77E3C', '6': '3C7EE0C0FCFEE7C3C3E77E3C', '7': 'FFFF030306060C0C18181818',
+  '8': '3C7EC3C3C33C3CC3C3C37E3C', '9': '3C7EE7C3C3E77F3F03077E3C',
   '.': '00000000000000000000C0C0', ',': '000000000000000000C0C080', '!': 'C0C0C0C0C0C0C0C00000C0C0', '?': '3C7EE7C303060C0C0C000C0C',
   ':': '00000000C0C00000C0C00000', '-': '0000000000F8F80000000000', '/': '060606060C0C181830303030', "'": 'C0C0C0000000000000000000',
   '+': '000000303000FCFC00303000', '&': '386C6C6C3870DACECCCE7B31',
@@ -284,10 +284,10 @@ interface PixelGlyph {
   h: number;
   on: (x: number, y: number) => boolean;
 }
-function pixelGlyph(ch: string, large: boolean): PixelGlyph {
+export function pixelGlyph(ch: string, large: boolean, shape?: string): PixelGlyph {
   const h = large ? 12 : 7;
   const cell = large ? 8 : 5;
-  const hex = (large ? LARGE : SMALL)[ch.toUpperCase()];
+  const hex = shape ?? (large ? LARGE : SMALL)[ch.toUpperCase()];
   if (!hex) return { w: ch === ' ' ? (large ? 5 : 3) : 3, h, on: () => false };
   const rows = Array.from({ length: h }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16));
   const all = rows.reduce((a, b) => a | b, 0);
@@ -299,7 +299,7 @@ function pixelGlyph(ch: string, large: boolean): PixelGlyph {
 }
 
 /** A small canvas of tones 0..255. 0 means "no sign here, show the wall". */
-class Pix {
+export class Pix {
   readonly w: number;
   readonly h: number;
   readonly d: Uint8Array;
@@ -355,8 +355,9 @@ function drawText(p: Pix, s: string, x: number, y: number, large: boolean, ink: 
  * plate: small riveted name plate
  * arrow: panel with a direction arrow; text starts with "<" or ">"
  * title: the big sign over the mine mouth
+ * filesize: a number painted across the facade
  */
-export type SignKind = 'panel' | 'warning' | 'stencil' | 'plate' | 'arrow' | 'title';
+export type SignKind = 'panel' | 'warning' | 'stencil' | 'plate' | 'arrow' | 'title' | 'filesize';
 export interface SignEntry {
   id: string;
   /** "|" breaks lines. */
@@ -386,6 +387,7 @@ function drawArrow(p: Pix, x: number, y: number, right: boolean, v: number): voi
 
 function drawSign(e: SignEntry): { pix: Pix; letters: SignRect[] } {
   if (e.kind === 'title') return drawTitle(e.text);
+  if (e.kind === 'filesize') return { pix: drawFilesize(e.text), letters: [] };
   const large = (e.size ?? 'large') === 'large';
   const arrow = e.kind === 'arrow' ? (e.text.startsWith('<') ? -1 : 1) : 0;
   const lines = (arrow ? e.text.slice(1).trim() : e.text).split('|');
@@ -446,7 +448,7 @@ function drawSign(e: SignEntry): { pix: Pix; letters: SignRect[] } {
 }
 
 /** Scale2x: doubles pixel art while keeping its corners cut, never blurred. */
-function scale2x(on: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
+export function scale2x(on: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
   return (x, y) => {
     const cx = x >> 1;
     const cy = y >> 1;
@@ -461,27 +463,25 @@ function scale2x(on: (x: number, y: number) => boolean): (x: number, y: number) 
 
 /**
  * The sign over the mine mouth: solid letters bolted to a trussed board, with a row of bulbs above and below.
- * The second word is twice the height of the others. `letters` lists every letter's box, left to right, so the
- * scene can give each letter of COLOR its own ramp.
+ * Eight letters, eight bits. Each is painted with one tone fewer than the one before, down to a flat last letter.
+ * `letters` lists every letter's box, left to right, so the scene can color and switch each one.
  */
-function drawTitle(text: string): { pix: Pix; letters: SignRect[] } {
+export function drawTitle(text: string): { pix: Pix; letters: SignRect[] } {
   const words = text.split(' ');
-  const scales = words.map((_, i) => (words.length === 3 && i === 1 ? 4 : 2));
-  const laid = words.map((word, wi) => {
-    const s = scales[wi];
+  const laid = words.map((word) => {
+    const s = 4;
     let x = 0;
     const gl = [...word].map((c) => {
       const base = pixelGlyph(c, true);
       let on = scale2x(base.on);
-      if (s === 4) on = scale2x(on);
+      on = scale2x(on);
       const item = { c, x, on, w: base.w * s, h: base.h * s };
       x += base.w * s + s * 2;
       return item;
     });
     return { gl, w: x - s * 2, h: 12 * s };
   });
-  // Outer words stack on the left and right of the big middle word when there are three.
-  const gap = 12;
+  const gap = 26;
   const inner = laid.reduce((a, l) => a + l.w, 0) + gap * (laid.length - 1);
   const w = inner + 32;
   const H = Math.max(...laid.map((l) => l.h));
@@ -521,7 +521,8 @@ function drawTitle(text: string): { pix: Pix; letters: SignRect[] } {
           const lit = !q.on(x - t, y) || !q.on(x, y - t);
           const dark = !q.on(x + t, y) || !q.on(x, y + t);
           const f = y / q.h;
-          let v = 226 - Math.floor(f * 4 + ((x + y) & 1 ? 0.35 : 0)) * 16; // four painted tones, top to bottom
+          const tones = 8 - letters.length; // painted tones, top to bottom
+          let v = 230 - Math.floor(Math.min(f * tones + ((x + y) & 1 ? 0.35 : 0), tones - 1)) * (76 / Math.max(1, tones - 1));
           if (lit && !dark) v = 250;
           else if (dark && !lit) v = 112;
           p.set(ox + x, y0 + y, v);
@@ -535,11 +536,40 @@ function drawTitle(text: string): { pix: Pix; letters: SignRect[] } {
   return { pix: p, letters };
 }
 
-/** Everything the mine needs. Greetings get ids greet0, greet1, ... */
-export function defaultSigns(): SignEntry[] {
+/** The size of the whole demo, painted on the steel like a hangar number: tall digits, the unit under their right end. */
+function drawFilesize(kb: string): Pix {
+  const solid: Record<string, string> = { K: 'C3C7CEDCF8F0F0F8DCCEC7C3', B: 'FCFEC7C3C7FEFEC7C3C7FEFC' }; // no stencil gaps: with them KB reads as K13
+  const rows = [{ text: kb, big: true }, { text: 'KB', big: false }].map(({ text, big }) => {
+    const s = big ? 4 : 2;
+    let x = 0;
+    const gl = [...text].map((c) => {
+      const base = pixelGlyph(c, true, solid[c]);
+      const twice = scale2x(base.on);
+      const item = { x, on: big ? scale2x(twice) : twice, w: base.w * s, h: base.h * s };
+      x += (base.w + 2) * s;
+      return item;
+    });
+    return { gl, w: x - 2 * s, h: 12 * s };
+  });
+  const w = rows[0].w;
+  const p = new Pix(w, rows[0].h + 8 + rows[1].h);
+  rows.forEach((r, i) => {
+    for (const q of r.gl) for (let y = 0; y < q.h; y++) for (let x = 0; x < q.w; x++) {
+      if (!q.on(x, y)) continue;
+      const X = w - r.w + q.x + x, Y = (i ? rows[0].h + 8 : 0) + y;
+      const lost = rnd(X >> 2, (Y >> 2) + 9) < 0.05 && rnd(X, Y) < 0.8; // paint chips off in clumps
+      if (!lost) p.set(X, Y, 200);
+    }
+  });
+  return p;
+}
+
+/** Everything the mine needs. Greetings get ids greet0, greet1, ... `kb` is painted beside the mouth. */
+export function defaultSigns(kb?: string): SignEntry[] {
   const s = (id: string, text: string, kind: SignKind, size?: SignEntry['size']): SignEntry => ({ id, text, kind, size });
   return [
     s('title', TITLE, 'title'),
+    ...(kb ? [s('filesize', kb, 'filesize')] : []),
     ...GREETINGS.map((name, i) => s(`greet${i}`, name, 'panel')),
     s('danger', 'DANGER', 'warning'),
     s('no_open_color', 'NO OPEN|COLOR', 'warning'),
