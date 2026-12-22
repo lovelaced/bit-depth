@@ -13,8 +13,15 @@
   (a warship with lasers, missiles and plasma), and the sound for all of them.
 - **Start screen:** the opening shot with the power off, with the zipped size painted on the wall.
 
+## Live
+
+- https://bit-depth.vercel.app, deployed by hand from a build of `main` on Dec 22. Pushing to GitHub does not update it.
+
 ## Known faults
 
+- The first visit takes about 6 seconds to show the real picture on an M5 Max, because the browser compiles every shader
+  first. Until then only the sign is on screen. Later visits take about half a second. Building the opening shot's shaders
+  first would fix it.
 - Performance has only been measured on an Apple M5 Max. The RTX 3060 target is unmeasured.
 - Only the boss scene reads the `quality` option.
 
