@@ -138,7 +138,7 @@ const MISSILES: readonly MissileDef[] = [
   // Rides at the head, misses over the shoulder.
   { fire: 108, hit: 110.7, curl: 0.5, path: new FlowTrack([[108, ...from(108)], [108.35, -6, -6, -54], [109, 15, 2, -44], [109.6, 17, 21, -20], [109.95, 12.5, 27, 4], [110.7, 20, 42, 84]], 1) },
   // Around the back, then into a door that swings by.
-  { fire: 110, hit: 113, curl: 0.6, path: new FlowTrack([[110, ...from(110)], [110.4, -26, 12, -34], [111, 2, 34, 28], [111.6, 34, 14, 34], [112.2, 42, -10, -6], [112.65, 26, -6, -32], [113, 6, 5, -37]], 1) },
+  { fire: 110, hit: 113, curl: 0.6, path: new FlowTrack([[110, ...from(110)], [110.4, -26, 12, -34], [111, 2, 34, 28], [111.6, 34, 14, 34], [112.2, 50, -10, -14], [112.65, 30, -6, -40], [113, 6, 5, -37]], 1) },
   { fire: 113.5, hit: 115.5, curl: 0.35, path: new FlowTrack([[113.5, ...from(113.5)], [113.9, 30, -14, -38], [114.5, 40, 2, -26], [115.1, 28, 15, -22], [115.5, 16, 14, -5]], 1) },
   { fire: 126.75, hit: 127.5, curl: 0.2, path: new FlowTrack([[126.75, ...from(126.75)], [127.1, 42, 10, -36], [127.5, 6, 14, -9]], 1) },
   { fire: 128.5, hit: 134, curl: 0.25, path: new FlowTrack([[128.5, ...START], [129, ...P1A]], 1) }, // flown on LEGS instead
@@ -317,6 +317,9 @@ const scratch: Pose[] = Array.from({ length: BONE_COUNT }, () => ({ pos: [0, 0, 
 const ORBIT = new FlowTrack(([[0, -38, 40, -16], [0.12, -10, 60, 2], [0.28, 32, 74, 38], [0.42, 72, 66, 44], [0.58, 116, 58, 24], [0.74, 164, 50, 0], [0.88, 202, 50, -8], [1, 232, 50, 0]] as const)
   .map(([k, az, R, y]): [number, number, number, number] => [k, -24 + Math.cos((az * Math.PI) / 180) * R, 6 + y, -28 + Math.sin((az * Math.PI) / 180) * R]), 1);
 
+/** The hull is out of the frame from here on, and the cockpit is drawn instead. */
+const SEAT_FROM = 151.18;
+
 /** Shot functions. Each is defined a little outside its own range so neighbors can blend. */
 const shots: readonly { start: number; blend: number; at(b: number, w: number): CamShot }[] = [
   { // Pilot's seat
@@ -467,12 +470,13 @@ const shots: readonly { start: number; blend: number; at(b: number, w: number): 
       return cam(p, [m.pos[0], m.pos[1] * 0.4, m.pos[2] + 12], mix(66, 76, smooth(149, 150, b)));
     },
   },
-  { // Blown back onto the ship's tail, over it, through the canopy, into the seat
+  { // Blown back onto the ship's tail, high over the canopy, then down into the seat. Never through the hull:
+    // it leaves the frame at the bottom before the cockpit comes up around us.
     start: 150.02, blend: 0.2,
     at: (b, w) => {
       const s = shipPose(w);
-      const back = mix(15, 0, smoother(150.5, 151.42, b));
-      const up = mix(4.6, 0, smoother(150.55, 151.42, b));
+      const back = mix(15, 0, smoother(150.55, SEAT_FROM + 0.14, b));
+      const up = mix(mix(4.6, 2.1, smoother(150.55, 151.1, b)), 0, smoother(SEAT_FROM - 0.12, 151.42, b));
       const x = Math.max(0, b - 150);
       const shake = Math.exp(-x * 6) * 0.6;
       const p = add(s.pos, add(mul(s.basis.f, -back), add(mul(s.basis.u, up), [Math.sin(x * 77) * shake, Math.sin(x * 91) * shake, 0])));
@@ -571,5 +575,5 @@ export function camera(b: number): CamShot {
   return { ...c, basis: { r, u: cross(f, r), f } };
 }
 /** True while the camera sits in the pilot's seat. */
-export const inCockpit = (b: number): boolean => b < 105.0 || b > 151.36;
+export const inCockpit = (b: number): boolean => b < 105.0 || b > SEAT_FROM;
 export { TAU, cross, hash, step01 };

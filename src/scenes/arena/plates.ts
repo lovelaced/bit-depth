@@ -11,6 +11,9 @@ import { slerpB } from './tracks.ts';
 export const PLATE_FLOATS = 16;
 const newBones = (): Pose[] => Array.from({ length: BONE_COUNT }, () => ({ pos: [0, 0, 0] as V3, basis: ypr(0, 0) }));
 
+/** World bars in which the camera has room around it: opens from a to b, closes from c to d. */
+const BUBBLES = [[108.2, 109, 117, 118], [129.7, 130.1, 130.85, 131.2], [131.3, 131.7, 132.35, 132.7]] as const;
+
 interface Break {
   bar: number;
   from: Pose;
@@ -103,8 +106,12 @@ export class PlateRig {
   }
 
   /** Fill `out` with 3x4 matrices and per-plate values for world bar w. */
-  update(w: number, flash: (bone: number) => number, emit: (p: Plate) => number, hideOrbit = false): void {
+  update(w: number, flash: (bone: number) => number, emit: (p: Plate) => number, hideOrbit = false, eye: V3 = [0, 0, 0]): void {
     keeperBones(w, this.bones);
+    // While the camera rides the missiles through the belt, loose panels pass around it, never across the lens:
+    // one panel at arm's length lights and darkens half the frame within three frames.
+    // Closed at the portal crossings (129.6, 131.25, 132.75), where the camera is suddenly somewhere else.
+    const bubble = Math.max(...BUBBLES.map(([a, b, c, d]) => smooth(a, b, w) * (1 - smooth(c, d, w))));
     const { plates } = this.mesh;
     for (let i = 0; i < plates.length; i++) {
       const p = plates[i];
@@ -154,6 +161,12 @@ export class PlateRig {
         }
       }
       if (hideOrbit && p.kind === 'orbit') visible = 0;
+      if (bubble > 0 && i !== this.victim && (p.kind === 'orbit' || (br && w >= br.bar))) {
+        const d = sub(pose.pos, eye);
+        const q = Math.hypot(...d) || 1e-3;
+        const room = (9 + 2.2 * p.size) * bubble;
+        pose = { pos: add(eye, mul(d, Math.sqrt(q * q + room * room) / q)), basis: pose.basis };
+      }
       const o = i * PLATE_FLOATS;
       const B = pose.basis;
       for (let r = 0; r < 3; r++) {

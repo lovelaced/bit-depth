@@ -30,6 +30,7 @@ import { PHASE_PALETTES as K } from './palettes.ts';
 import { PLATE_FLOATS, PlateRig } from './plates.ts';
 import { slerpB } from './tracks.ts';
 import { buildMine } from '../../world/route.ts';
+import { GLASS_GAIN } from '../automap/display.ts';
 import type { MineWorld } from '../../world/route.ts';
 
 export { ARENA_EXIT, arenaWorld } from './choreo.ts';
@@ -157,8 +158,23 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     const basis = slerpB(own.basis, r.ship.basis, turn);
     return { hull: { pos: sub(eye, xform(basis, SHIP.eye)), basis }, eye, rail, turn };
   };
-  /** The cockpit is only drawn from the inside. */
-  const seated = (f: FrameState): boolean => inCockpit(f.bar) && Math.hypot(...sub(f.cam.pos, seatAt(f.bar).eye)) < 0.9;
+  /** The cockpit is drawn from the inside, and at the end while we drop into it from above. */
+  const seated = (f: FrameState): boolean => inCockpit(f.bar) && (f.bar > 150 || Math.hypot(...sub(f.cam.pos, seatAt(f.bar).eye)) < 0.9);
+  /** The cockpit may be shared with other scenes, so every field is set, every time. */
+  const seatCockpit = (b: number): void => {
+    if (!cockpit) return;
+    const s = seatAt(b);
+    const v = cockpit.view;
+    v.pos = s.eye;
+    v.basis = s.hull.basis;
+    v.damage = shipDamage(worldBar(b));
+    v.power = b < 97 ? smooth(96.1, 96.9, b) : 1;
+    v.alarm = b > 103.2 ? 1 : 0;
+    v.digits = b >= 152 ? 256 : -1;
+    v.glass = GLASS_GAIN;
+    v.keys = 7;
+    v.keyFlash = 0;
+  };
   const ar = new Float32Array(ARENA_FLOATS);
   const emitOf = (b: number, w: number) => (p: Plate): number => {
     if (p.kind === 'pipe') return w < 104 ? smooth(95.8, 96.6, b) * (0.75 + 0.25 * Math.sin(b * 2 + p.k)) : Math.exp(-(w - 104) * 2.2) * 1.2;
@@ -272,8 +288,13 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       }
       const size = i === 0 ? 1.4 : 2.1;
       props.push('missile', { ...pose, scale: size, emit: 1 });
-      const flick = 1 + 0.25 * noise1(b * 40, i);
-      props.push('flame', { pos: add(pose.pos, mul(pose.basis.f, -0.66 * size)), basis: pose.basis, scale: [size * 1.6, size * 1.6, size * 2.6 * flick], emit: 1.2 });
+      const root = add(pose.pos, mul(pose.basis.f, -0.66 * size));
+      const eye = sub(f.cam.pos, root);
+      const away = Math.hypot(...eye);
+      // Right behind a missile, its flame points at the lens. Keep the tip well short of it, or it strobes over half the frame.
+      const at = Math.max(0, -(eye[0] * pose.basis.f[0] + eye[1] * pose.basis.f[1] + eye[2] * pose.basis.f[2]) / away);
+      const long = size * 2.6 * (1 + 0.2 * noise1(b * 14, i));
+      props.push('flame', { pos: root, basis: pose.basis, scale: [size * 1.6, size * 1.6, long / (1 + (at * at * long) / (0.3 * away))], emit: 1.2 });
     }
     // Fireballs: chunky puffs that burn from white through orange to soot.
     let k = 0;
@@ -320,23 +341,12 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
     prepare(enc, f) {
       const w = worldBar(f.bar);
       writeArena(f);
-      rig.update(w, flashOf(w), emitOf(f.bar, w), arenaDebug.noOrbit);
+      rig.update(w, flashOf(w), emitOf(f.bar, w), arenaDebug.noOrbit, f.cam.pos);
       gpu.queue.writeBuffer(instBuf, 0, rig.out);
       placeProps(f);
       props.prepare();
       if (cockpit) {
-        // The cockpit may be shared with other scenes, so every field is set, every frame.
-        const s = seatAt(f.bar);
-        const v = cockpit.view;
-        v.pos = s.eye;
-        v.basis = s.hull.basis;
-        v.damage = shipDamage(w);
-        v.power = f.bar < 97 ? smooth(96.1, 96.9, f.bar) : 1;
-        v.alarm = f.bar > 103.2 ? 1 : 0;
-        v.digits = f.bar >= 152 ? 256 : -1;
-        v.glass = 0.8;
-        v.keys = 7;
-        v.keyFlash = 0;
+        seatCockpit(f.bar);
         if (seated(f)) cockpit.prepare();
       }
       if (f.bar >= 104 && f.bar < 152) {
@@ -416,7 +426,10 @@ export async function createArena(gpu: Gpu, _shared: Shared, deps: ArenaDeps): P
       const out = smooth(151.5, 152, b); // toward the look of the escape
       const now = seatAt(b);
       const s = now.hull;
-      f.shipPos = now.turn > 0 ? add(s.pos, mul(sub(add(now.eye, xform(s.basis, [0, -0.9, 0.8])), s.pos), now.turn)) : s.pos;
+      // The map display finds the cockpit from shipPos until bar 151.9, and from the cockpit's own pose after that.
+      const lamp = smooth(151.9, 152, b);
+      f.shipPos = lamp > 0 ? add(s.pos, mul(sub(add(now.eye, xform(s.basis, [0, -0.9, 0.8])), s.pos), lamp)) : s.pos;
+      if (b >= 151) seatCockpit(b);
       f.shipBasis = s.basis;
       f.headlight = mix(1, 1.8, out);
       f.fog = b < 104 ? 0.0035 : mix(0.0018, 0.014, out);
