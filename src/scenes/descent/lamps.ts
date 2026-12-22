@@ -68,8 +68,8 @@ export function doorGlow(t: number): number {
   const bar = t / BAR;
   if (bar < 9 || bar > 19.5) return 0;
   let k = 0;
-  for (const at of locks) if (t >= at) k = Math.max(k, 0.5 * Math.exp(-(t - at) * 12));
-  for (const b of [10, 14, 18]) if (bar >= b && bar < b + 1) k = Math.max(k, 0.16);
+  for (const at of locks) if (t >= at) k = Math.max(k, 0.26 * Math.exp(-(t - at) * 12));
+  for (const b of [10, 14, 18]) if (bar >= b && bar < b + 1) k = Math.max(k, 0.1);
   return k;
 }
 
