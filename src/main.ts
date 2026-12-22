@@ -18,6 +18,7 @@ const options = (): DemoOptions => ({
   quality: (['low', 'medium', 'high'].includes(q.get('quality') ?? '') ? q.get('quality') : 'high') as DemoOptions['quality'],
   rawIndex: q.get('debug') === 'indices',
   skipExit: q.has('noexit'),
+  tolerant: q.has('harness'),
 });
 
 /** The largest 16:9 picture that fits, in device pixels. */
