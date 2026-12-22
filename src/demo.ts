@@ -11,6 +11,9 @@ import { createDescent } from './scenes/descent.ts';
 import { createEscape } from './scenes/escape.ts';
 import { createGeometry } from './scenes/geometry.ts';
 import { createWorlds } from './scenes/worlds.ts';
+import { createAutomap, mapInside } from './scenes/automap/automap.ts';
+import { GLASS_GAIN, MapDisplay } from './scenes/automap/display.ts';
+import { createArena } from './scenes/arena/arena.ts';
 import { ExitScene } from './scenes/exit/exit.ts';
 import { buildBlock } from './scenes/numerals.ts';
 import type { Ctx, Scene } from './scenes/context.ts';
@@ -28,6 +31,8 @@ export interface DemoOptions {
   rawIndex: boolean;
   /** Leave out the exit scene, for quick captures of everything else. */
   skipExit?: boolean;
+  /** Capture tools only: replace a scene that fails to build with the descent, and say so. */
+  tolerant?: boolean;
 }
 
 export class Demo {
@@ -38,18 +43,20 @@ export class Demo {
   readonly exit: ExitScene | null;
   readonly opts: DemoOptions;
   readonly ctx: Ctx;
+  readonly map: MapDisplay;
   /** Scenes in order, each from its start bar up to the next one's. */
   private scenes: { from: number; scene: Scene }[];
   private scratch?: FrameState;
   last?: FrameState;
 
-  private constructor(gpu: Gpu, w: number, h: number, r: IndexedRenderer, exit: ExitScene | null, ctx: Ctx, scenes: { from: number; scene: Scene }[], opts: DemoOptions) {
+  private constructor(gpu: Gpu, w: number, h: number, r: IndexedRenderer, exit: ExitScene | null, ctx: Ctx, map: MapDisplay, scenes: { from: number; scene: Scene }[], opts: DemoOptions) {
     this.gpu = gpu;
     this.outW = w;
     this.outH = h;
     this.renderer = r;
     this.exit = exit;
     this.ctx = ctx;
+    this.map = map;
     this.opts = opts;
     this.scenes = scenes;
   }
@@ -77,22 +84,33 @@ export class Demo {
     registerProps(props);
     addPickups(props, 24);
     await step(props.build());
-    const display = d.createTexture({ label: 'map display', size: [960, 540], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
-    const px = new Uint8Array(4 * 4 * 4).fill(255);
-    for (let i = 0; i < 16; i++) px.set([255, Math.round((14 / 15) * 255), 0, 255], i * 4);
-    gpu.queue.writeTexture({ texture: display, origin: [478, 268] }, px, { bytesPerRow: 16 }, [4, 4]);
-    const cockpit = await step(CockpitLayer.create(gpu, display.createView()));
+    const size = internalSize(outW, outH);
+    const map = await MapDisplay.create(gpu, world, size.w, size.h);
+    const cockpit = await step(CockpitLayer.create(gpu, map.view));
     const exit = opts.skipExit ? null : await step(ExitScene.create(gpu, outW, outH));
     const blank = d.createTexture({ label: 'no exit', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
-    const renderer = await step(IndexedRenderer.create(gpu, shared, internalSize(outW, outH), exit?.view ?? blank.createView(), formats));
+    const renderer = await step(IndexedRenderer.create(gpu, shared, size, exit?.view ?? blank.createView(), formats));
     const ctx: Ctx = { gpu, shared, world, mine, props, cockpit, calm: opts.calm };
+    const descent = await createDescent(ctx);
+    const guard = <T extends Scene>(name: string, p: Promise<T>): Promise<T> => (opts.tolerant
+      ? p.catch((e) => {
+        console.warn(`scene "${name}" failed to build: ${String(e).slice(0, 300)}`);
+        return descent as T;
+      })
+      : p);
+    const [geometry, arena] = await Promise.all([
+      guard('geometry', createGeometry(ctx)),
+      guard('arena', createArena(gpu, shared, { cockpit, quality: opts.quality, world, calm: opts.calm })),
+    ]);
     const scenes = await step(Promise.all([
-      createDescent(ctx).then((scene) => ({ from: 0, scene })),
-      createWorlds(ctx).then((scene) => ({ from: 64, scene })),
-      createGeometry(ctx).then((scene) => ({ from: 72, scene })),
+      { from: 0, scene: descent },
+      guard('worlds', createWorlds(ctx)).then((scene) => ({ from: 64, scene })),
+      { from: 72, scene: geometry },
+      guard('automap', createAutomap(ctx, { map, outer: geometry, arena })).then((scene) => ({ from: 88, scene })),
+      { from: 96, scene: arena },
       createEscape(ctx).then((scene) => ({ from: 151.9, scene })),
     ]));
-    const demo = new Demo(gpu, outW, outH, renderer, exit, ctx, scenes, opts);
+    const demo = new Demo(gpu, outW, outH, renderer, exit, ctx, map, scenes, opts);
     onStep(8, 8);
     return demo;
   }
@@ -121,6 +139,8 @@ export class Demo {
     let mode: OutputMode = this.opts.rawIndex ? 'raw-index' : 'indexed';
     let glass: GlassPlane | undefined;
     const s = this.state(Math.min(t, 176 * BAR - 1e-4));
+    this.ctx.cockpit.view.glass = GLASS_GAIN;
+    this.map.render(enc, t, s, this.ctx.cockpit.view, mapInside(bar));
     if (bar >= 176 && this.exit) {
       this.exit.render(enc, t);
       mode = 'exit';
