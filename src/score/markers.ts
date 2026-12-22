@@ -20,10 +20,12 @@ export type MarkerKind =
   | 'peel' // walls start peeling into the swarm
   | 'roar' // the warship's horn and engines (value = strength)
   | 'arm' // one of its weapons unfolds and locks (value: 1 lasers, 2 missile racks, 3 plasma cannon)
-  | 'laser' // a burst of laser bolts, one per sixteenth for `dur` (value: 0 left guns, 1 right guns, 2 both)
+  | 'laser' // a burst of laser bolts, one per sixteenth for `dur` (value: 0 left guns, 1 right guns, 2 both, 3 quad: four bolts at once)
   | 'beam' // one continuous cutting beam that sweeps the room for `dur`
   | 'charge' // the plasma cannon draws in color for `dur`
   | 'plasma' // it fires. The ball crosses the room in about 0.75 bars.
+  | 'plasmaburst' // a spinning ring or spiral of smaller plasma balls (value = how many)
+  | 'slow' // bullet time for `dur`: the world crawls, the camera does not. It snaps back at the end.
   | 'salvo' // it launches homing missiles (value = how many), a few per sixteenth
   | 'target' // its eye locks onto our ship
   | 'shockwave' // a palette shockwave starts at the Keeper
@@ -146,33 +148,42 @@ export const MARKERS: readonly Marker[] = [
   m('laser', 108.5, 0, 0.5),
   m('laser', 109, 1, 0.5),
   m('laser', 109.5, 2, 0.5), // shoots down our first missile
+  m('plasmaburst', 110.5, 8),
   m('laser', 111, 0, 0.5),
   m('laser', 111.5, 1, 0.5),
-  m('laser', 112.5, 2, 0.5),
-  m('laser', 114.5, 2, 0.5),
+  m('laser', 112.25, 3, 0.25),
+  m('slow', 112.5, 1, 0.5), // we roll between the quad bolts. Time returns on the hit at 113
+  m('laser', 114, 3, 0.5),
+  m('plasmaburst', 114.75, 10),
   m('charge', 116, 1, 3),
   m('plasma', 119), // its splash on the wall opens the eyes
   m('target', 120.5, 1, 1.5),
   m('beam', 122, 1, 1.5),
   m('salvo', 124, 8, 0.5),
   m('salvo', 125, 12, 0.5),
-  m('salvo', 126, 16, 0.5),
+  m('salvo', 126, 16, 0.25),
+  m('slow', 126.25, 1, 0.5), // sixteen missiles hang around us. Time returns as we fire back at 126.75
   m('laser', 128.25, 0, 0.5), // out through one wall, back in through another
   m('laser', 129, 1, 0.5),
+  m('plasmaburst', 129.5, 12), // a ring that folds through the walls with the room
   m('salvo', 130.5, 6, 0.25),
-  m('laser', 131, 2, 0.5),
+  m('laser', 131, 3, 0.5),
   m('charge', 132, 1, 1),
   m('plasma', 133.25), // our missile meets it in the middle on bar 134
-  m('laser', 138.5, 2, 0.5),
-  m('laser', 139.25, 2, 0.5),
+  m('laser', 138.5, 3, 0.5),
+  m('plasmaburst', 139, 16),
+  m('laser', 139.25, 3, 0.5),
   m('laser', 140.5, 0, 0.5),
   m('salvo', 141.25, 4, 0.25),
   m('charge', 142.25, 1, 0.75),
   m('plasma', 143, 0.7),
   m('laser', 144.5, 2, 0.5), // vector lasers
+  m('plasmaburst', 145.25, 8),
   m('laser', 146, 1, 0.25), // half its guns are dead
-  m('laser', 148.5, 2, 0.5), // everything it has left, at our last missile
-  m('laser', 149.25, 2, 0.5),
+  m('laser', 148.5, 3, 0.5), // everything it has left, at our last missile
+  m('plasmaburst', 149, 12),
+  m('laser', 149.25, 3, 0.25),
+  m('slow', 149.5, 1, 0.5), // our missile slips through all of it, and lands on 150
   // Scene 7
   m('countdown', 152, 256),
   m('burst', 153.5),

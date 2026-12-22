@@ -41,6 +41,8 @@ Departures from the build brief, and choices it left open.
   eye in the cracked reactor, and eyes in the rock at bars 120-123.
 - **The boss is a warship** (jet, Dec 22) with lasers, homing missiles and plasma, still built from the walls of the mine
   around the color core. Every shot is an event in `src/score/markers.ts`, read by both picture and sound.
+- **No artist's palette** (jet, Dec 22: "way too on the nose"). The boss carries no palette, brush or other painter's prop, and
+  is called the warship. Instead: quad lasers, plasma bursts, and bullet time at 112.5, 126.25, 134-138 and 149.5.
 - **Rule 7 is relaxed for the ship** (jet, Dec 22): it may closely follow the original Descent ship, or better it. It is still
   modeled from scratch in code, with no files, names or logos from the game.
 - **Homecoming:** from bar 187 the opening scene is drawn at negative time around the planet on the map screen, starting gray.

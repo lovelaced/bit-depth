@@ -33,7 +33,7 @@ export const SCENES: readonly SceneDef[] = [
   { id: 3, name: 'Infection', start: 40, end: 72 },
   { id: 4, name: 'Geometry gives up', start: 72, end: 96 },
   { id: 5, name: 'Reactor', start: 96, end: 104 },
-  { id: 6, name: 'The Palette Keeper', start: 104, end: 152 },
+  { id: 6, name: 'The warship', start: 104, end: 152 },
   { id: 7, name: 'Escape', start: 152, end: 176 },
   { id: 8, name: 'Exit', start: 176, end: 192 },
 ];
