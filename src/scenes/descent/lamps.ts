@@ -31,7 +31,12 @@ function dip(t: number, n: number, ahead: number): number {
 /** Lamp levels for bars 0-40. Call after flyIn. */
 export function lamps(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
   const bar = t / BAR;
-  if (bar >= 40.5) return;
+  if (bar >= 40.5) { // stronger lamps where the wrong palette would swallow the melting walls
+    const base = fx.lamp;
+    const k = 1 + 1.1 * (1 - smooth(46, 47.5, bar)) + 0.9 * smooth(51.9, 52.1, bar) * (1 - smooth(55, 57, bar));
+    fx.lamp = (id) => k * base(id);
+    return;
+  }
   const { mine, inbound } = ctx.world;
   order ??= new Map(inbound.map((id) => mine.segs[id]).filter((q) => q.lamps.length > 0).map((q, i) => [q.id, i]));
   const still = bar >= 31.95 && bar < 33; // bar 32: nothing else in the mine moves
@@ -52,6 +57,7 @@ export function lamps(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
     const tired = hash(id * 31 + 5) > 0.66 ? flickering(tt, id) : 1;
     // Power comes back from near to far.
     const back = bar >= 39.5 ? smooth(0, 0.02, bar - 39.5 - clamp(ahead, 0, 90) * 0.0022) : 1;
+    if (bar > 39.5) k = 2.1;
     return k * tired * (still || bar >= 31 && bar < 33 ? 1 : dip(t, n, ahead)) * back;
   };
 }

@@ -16,6 +16,9 @@ const LIST = markers('pickup').map((m, i) => ({ bar: m.bar, kind: m.value, seed:
 export const keysAt = (bar: number): number =>
   LIST.reduce((k, p) => (p.kind <= PICKUP.KEY_RED && bar >= p.bar ? k | (1 << p.kind) : k), 0);
 
+/** This one hangs right in front of an eye. It comes out of the pupil as it opens, instead of covering it up. */
+const BORN = 50;
+
 const grow = (o: MeshInstance, k: number): void => {
   const q = o.scale ?? 1;
   o.scale = typeof q === 'number' ? q * k : [q[0] * k, q[1] * k, q[2] * k];
@@ -27,9 +30,9 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
   let flash = 0;
   for (const p of LIST) {
     const ahead = p.bar - bar;
-    if (ahead < -0.4 || ahead > 2.6) continue;
+    if (ahead < -0.4 || ahead > (p.bar === BORN ? 0.34 : 2.6)) continue;
     if (ahead <= 0) { // collected: a short flare of its color in the cockpit
-      const k = Math.exp(ahead * BAR * 9);
+      const k = Math.exp(ahead * BAR * 9) * (ctx.calm ? 0.35 : 1);
       if (p.kind <= PICKUP.KEY_RED) flash = Math.max(flash, k);
       const ramp = p.kind <= PICKUP.KEY_RED ? KEY_RAMP[p.kind] : [RAMP.PHOSPHOR, RAMP.COLD, RAMP.SODIUM][p.kind - 3];
       // Mostly inside the cockpit. Only a little spills onto the walls, or the whole frame would turn one color.
@@ -37,6 +40,7 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
       s.lights.push({ pos, range: 8, lum: 2.2 * k, ramp, meshOnly: true }, { pos, range: 9, lum: 0.5 * k, ramp });
       continue;
     }
+    if (p.wild > 0 && ahead < 0.03) continue; // inside the nose by now: one more frame would fill the view with it
     const f = flightAt(ctx.world, p.bar, ctx.calm);
     const pose = relate(ctx.world, f, now);
     const at = add(pose.pos, xform(pose.basis, [0, -0.35, 0]));
@@ -53,7 +57,7 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
       for (let j = k; j < out.length; j++) grow(out[j].inst, 0.5);
     }
     // Wild ones collapse into the ship at the last moment. At this speed they would otherwise fill the frame with light.
-    const size = p.kind <= PICKUP.KEY_RED ? 1.55 : 1.25 * (p.wild > 0 ? smooth(0, 0.2, ahead) + 0.02 : 1);
+    const size = p.kind <= PICKUP.KEY_RED ? 1.55 : 1.25 * (p.wild > 0 ? smooth(0, 0.2, ahead) + 0.02 : 1) * (p.bar === BORN ? 1 - smooth(0.22, 0.34, ahead) : 1);
     for (let j = from; j < out.length; j++) grow(out[j].inst, size);
     const ramp = p.kind <= PICKUP.KEY_RED ? KEY_RAMP[p.kind] : [RAMP.PHOSPHOR, RAMP.COLD, RAMP.SODIUM][p.kind - 3];
     s.lights.push({ pos: at, range: 12, lum: 2.4 * smooth(2.6, 2.2, ahead), ramp });

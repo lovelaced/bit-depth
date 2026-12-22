@@ -136,15 +136,15 @@ fn rivers(m: ptr<function, Mat>, q: Wrap, wall: u32, width: f32) {
 
 /** Marbled paint: broad bands with dark seams. `amount` floods the texture from the low ground up. */
 fn marble(m: ptr<function, Mat>, q: Wrap, amount: f32) {
-  let c = vec3f(cos(q.a) * 1.25, sin(q.a) * 1.25, q.s * 0.17 + U.ooze2.x);
-  let n1 = noise3(c); let n2 = noise3(c * 1.9 + vec3f(n1 * 2.3, 4.0 - n1 * 1.7, F.world * 0.11));
+  let c = vec3f(cos(q.a) * 1.25, sin(q.a) * 1.25, q.s * 0.085 + U.ooze2.x); // long bands: short ones flicker at this speed
+  let n1 = noise3(c); let n2 = noise3(c * 1.9 + vec3f(n1 * 2.3, 4.0 - n1 * 1.7, F.world * 0.07));
   let h = n1 * 0.55 + n2 * 0.45;
   if (h > amount * 1.15) { return; }
   let x = h * 11.0; let band = u32(floor(x)); let f = fract(x);
   let inks = array<u32, 6>(VEIN_A, FLESH, VEIN_B, FLESH, VEIN_C, SLATE);
   let r = inks[band % 6u]; let hot = band % 2u == 0u;
   var tone = relief(f) * select(0.42, 1.0, hot); if (f < 0.09) { tone = 0.02; }
-  (*m) = Mat(tone, r, r, 0.0, select(0.0, tone * 0.34, hot), 1.0, vec2f(0.0), (*m).texel);
+  (*m) = Mat(tone, r, r, 0.0, select(0.0, tone * 0.27, hot), 1.0, vec2f(0.0), (*m).texel);
 }
 
 /** Liquid metal. One bounce into a clean version of the corridor: dark floor, bright strip lights, the color pipe. */
