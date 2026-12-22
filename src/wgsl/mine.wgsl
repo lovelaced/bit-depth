@@ -96,7 +96,9 @@ fn pulseAt(s: f32) -> vec2f { // strength, ramp offset
   return b;
 }
 
-fn signTexel(S: ptr<storage, Seg, read>, along: f32, across: f32, width: f32, wall: u32) -> vec2f { // coverage, letter
+// Takes the segment's number: Firefox does not allow a pointer to storage as an argument.
+fn signTexel(si: u32, along: f32, across: f32, width: f32, wall: u32) -> vec2f { // coverage, letter
+  let S = &segs[si];
   if ((*S).lampRamp.w != wall || (*S).sign.z <= 0.0) { return vec2f(0.0); }
   var x = (along - (*S).signAt.x) / (*S).signAt.z; var y = (across - (*S).signAt.y) * width / (*S).signAt.w;
   if (wall == 4u) { y = (across - (*S).signAt.y) / (*S).signAt.w; }
@@ -151,7 +153,7 @@ fn shade(h: Hit) -> Shade {
     o.id += f32(wall) * 0.11;
     if (!gfx && (F.flags & STRIP_TEX) == 0u) {
       var sg = vec2f(0.0);
-      if (wall == 4u) { facadePaint(&m, facade.x, facade.y); sg = signTexel(S, facade.x, facade.y, 1.0, 4u); } else if (kind == K_WALL) { sg = signTexel(S, along, w, width, wall); }
+      if (wall == 4u) { facadePaint(&m, facade.x, facade.y); sg = signTexel(si, facade.x, facade.y, 1.0, 4u); } else if (kind == K_WALL) { sg = signTexel(si, along, w, width, wall); }
       if (sg.x > 0.0) {
         let lit = sg.y > 0.995;
         m = Mat(pow(sg.y, 1.7), select(STEEL, HAZARD, sg.y > 0.4), 0u, 0.0, select(0.0, 0.7 * dyn[si].y, lit), 0.2, vec2f(0.0), m.texel);

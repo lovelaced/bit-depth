@@ -17,6 +17,14 @@
 
 - https://bit-depth.vercel.app, deployed by hand from a build of `main` on Dec 22. Pushing to GitHub does not update it.
 
+## Browsers
+
+- **Chrome:** the full test suite.
+- **Firefox 162:** every scene visited, no errors, 120 fps on an M5 Max.
+- **WebKit** (a test build of Safari's engine): played through once at 3456x1944, no errors, memory flat at about 1.6 GB.
+- If the browser's graphics process dies or stalls, the picture restarts within a second or two and rejoins the song. In Safari
+  it has to move into a new frame (`moveHouse` in `src/main.ts`), because the old page never gets another adapter.
+
 ## Known faults
 
 - The first visit takes about 6 seconds to show the real picture on an M5 Max, because the browser compiles every shader

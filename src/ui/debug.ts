@@ -7,16 +7,14 @@ import { BAR, BEAT, DURATION, sceneAt } from '../timeline.ts';
 
 /** Scrubber, bar counter, GPU time and event lanes. Shown with ?debug=1. */
 export class DebugPanel {
-  private gpu: Gpu;
-  private demo: Demo;
+  private now: () => { gpu: Gpu; demo: Demo } | null;
   private text = document.createElement('div');
   private range = document.createElement('input');
   private lanes = document.createElement('canvas');
   private frames: number[] = [];
 
-  constructor(gpu: Gpu, demo: Demo, _time: () => number, seek: (t: number) => void) {
-    this.gpu = gpu;
-    this.demo = demo;
+  constructor(now: () => { gpu: Gpu; demo: Demo } | null, seek: (t: number) => void) {
+    this.now = now;
     const root = document.createElement('div');
     root.id = 'debug';
     this.range.type = 'range';
@@ -33,14 +31,16 @@ export class DebugPanel {
   }
 
   update(t: number): void {
+    const stage = this.now();
+    if (!stage) return;
     const now = performance.now();
     this.frames.push(now);
     while (this.frames.length && this.frames[0] < now - 1000) this.frames.shift();
     const bar = Math.floor(t / BAR);
     const s = sceneAt(t);
-    const { w, h, scale } = this.demo.renderer.size;
+    const { w, h, scale } = stage.demo.renderer.size;
     this.text.textContent = `${t.toFixed(2)} s   bar ${bar}.${Math.floor((t % BAR) / BEAT) + 1}   ${s.name}   ${this.frames.length} fps   `
-      + `indexed ${this.demo.renderer.gpuMs.toFixed(1)} ms GPU   ${w}x${h} x${scale}   late resources ${this.gpu.late.count}`;
+      + `indexed ${stage.demo.renderer.gpuMs.toFixed(1)} ms GPU   ${w}x${h} x${scale}   late resources ${stage.gpu.late.count}`;
     if (document.activeElement !== this.range) this.range.value = String(t);
     const g = this.lanes.getContext('2d')!;
     const W = this.lanes.width;

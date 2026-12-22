@@ -166,6 +166,12 @@ async function harness(gpu: Gpu): Promise<void> {
   });
 }
 
+interface Stage {
+  gpu: Gpu;
+  demo: Demo;
+  lost: boolean;
+}
+
 let start: StartScreen | undefined;
 
 async function boot(): Promise<void> {
@@ -177,22 +183,26 @@ async function boot(): Promise<void> {
   if (filesize) $('about').textContent = `4 minutes 48 seconds in ${filesize} KB, zipped.`;
   start = new StartScreen(canvas, internalSize(w, h), { w, h });
   start.say('Getting the mine ready');
-  let lost = false;
-  const gpu = await requestGpu((why) => {
-    lost = true;
-    console.warn(`graphics device lost: ${why}`);
-    start!.fail('The graphics card stopped responding. Reload the page to start again.');
-  });
-  const ctx = canvas.getContext('webgpu')!;
-  ctx.configure({ device: gpu.device, format: gpu.canvasFormat });
-
+  let ctx = canvas.getContext('webgpu')!;
+  let api: GPU | undefined = navigator.gpu;
+  const still = q.get('still');
+  const silent = still !== null || q.has('mute');
   let pg = 0;
   let pa = 0;
   const show = () => start!.progress(pg * 0.35 + pa * 0.65);
-  const silent = q.has('still') || q.has('mute');
-  const still = q.get('still');
-  const buildDemo = async (): Promise<Demo> => {
-    const demo = await Demo.create(gpu, w, h, options(), [gpu.canvasFormat], (a, b) => { pg = a / b; show(); });
+
+  // Everything that lives on the graphics card. Browsers can take the card away at any moment, for example when
+  // another program overloads it, so this can be thrown away and built again while the music keeps playing.
+  let stage: Stage | null = null;
+  let over = false;
+  const build = async (light: boolean): Promise<Stage> => {
+    const s: Partial<Stage> = { lost: false };
+    const gpu = await requestGpu((why) => {
+      s.lost = true;
+      if (stage === s) void rebuild(`graphics device lost: ${why}`);
+    }, api);
+    ctx.configure({ device: gpu.device, format: gpu.canvasFormat });
+    const demo = await Demo.create(gpu, w, h, light ? { ...options(), quality: 'medium', exitLines: 1080 } : options(), [gpu.canvasFormat], (a, b) => { pg = a / b; show(); });
     // Draw a few moments from every scene, out of sight, so the first real frame of each is not the slow one.
     const out = gpu.device.createTexture({ label: 'warm-up', size: [w, h], format: gpu.canvasFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
     for (const b of [1, 20, 45, 60, 66, 76, 90, 98, 110, 130, 146, 154, 173, 178, 188]) demo.render(b * BAR, out.createView(), gpu.canvasFormat);
@@ -200,17 +210,92 @@ async function boot(): Promise<void> {
     out.destroy();
     demo.renderer.resetHistory();
     gpu.late.sealed = true;
-    if (still === null) start!.attach(demo, (t) => demo.render(t, ctx.getCurrentTexture().createView(), gpu.canvasFormat));
-    return demo;
+    if (s.lost) throw new Error('graphics device lost while loading');
+    return Object.assign(s, { gpu, demo }) as Stage;
   };
-  const [demo, sound] = await Promise.all([
-    buildDemo(),
+  const giveUp = () => {
+    over = true;
+    stage = null;
+    silence?.();
+    start!.fail('The graphics card stopped responding. Reload the page to start again.');
+  };
+  /**
+   * When Safari's graphics process dies, the page it belonged to never gets another one. A new frame does, so the
+   * picture moves into one. It looks and behaves the same.
+   */
+  const moveHouse = () => {
+    const frame = document.createElement('iframe');
+    frame.id = 'screen';
+    frame.title = 'Bit Depth';
+    frame.tabIndex = -1;
+    document.getElementById('screen')!.replaceWith(frame);
+    const inside = frame.contentDocument!;
+    const c = inside.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.style.cssText = 'display:block;width:100vw;height:100vh;image-rendering:pixelated';
+    inside.body.style.cssText = 'margin:0;background:#000;overflow:hidden';
+    inside.body.append(c);
+    api = frame.contentWindow!.navigator.gpu;
+    ctx = c.getContext('webgpu')!;
+    start!.show(frame);
+  };
+  let silence: (() => void) | undefined;
+  let rebuilds = 0;
+  /** Start the graphics over, with a smaller planet and coarser smoke so there is less to choke on. */
+  async function rebuild(why: string): Promise<void> {
+    if (over || !stage) return; // already at it
+    console.warn(`${why}. Starting the graphics again.`);
+    const old = stage;
+    stage = null;
+    old.gpu.device.destroy();
+    for (let tries = 0; tries < 3 && rebuilds < 6; tries++) {
+      rebuilds++;
+      try {
+        const s = await build(true);
+        stage = s;
+        misses = 0;
+        attach(s);
+        return;
+      } catch (e) {
+        console.warn(e);
+        await new Promise((f) => setTimeout(f, 250 + tries * 750));
+        moveHouse();
+      }
+    }
+    giveUp();
+  }
+  let misses = 0;
+  /** Draw a frame. One that fails is skipped. When they keep failing, the graphics start over. */
+  const draw = (f: (s: Stage, view: GPUTextureView) => void): void => {
+    const s = stage;
+    if (!s) return;
+    try {
+      f(s, ctx.getCurrentTexture().createView());
+      misses = 0;
+    } catch (e) {
+      if (misses++ === 0) console.warn(e);
+      if (misses > 20) void rebuild('Frames keep failing');
+    }
+  };
+  const attach = (s: Stage) => {
+    if (still === null) start!.attach(s.demo, (t) => draw((g, view) => g.demo.render(t, view, g.gpu.canvasFormat)));
+  };
+  const [, sound] = await Promise.all([
+    build(false).catch((e) => { // too much for this machine right now? Try once more with less.
+      if (e instanceof NoWebGpuError) throw e;
+      console.warn(e);
+      return build(true);
+    }).then((s) => {
+      stage = s;
+      attach(s);
+    }),
     silent ? null : renderSoundtrack((x) => { pa = x; start!.say('Writing the soundtrack'); show(); }),
   ]);
   if (still !== null) {
     start.close();
     document.body.classList.add('playing');
-    demo.seekRender(Number(still), ctx.getCurrentTexture().createView(), gpu.canvasFormat);
+    draw((g, view) => g.demo.seekRender(Number(still), view, g.gpu.canvasFormat));
     return;
   }
 
@@ -243,8 +328,9 @@ async function boot(): Promise<void> {
       base = ac.currentTime + 0.06;
       from = t;
       node.start(base, t);
-      demo.renderer.resetHistory();
+      stage?.demo.renderer.resetHistory();
     };
+    silence = () => void ac.close();
     // From the top, the last bar of the song leads in.
     let leading = !loop && startBar === 0;
     playFrom(loop ? a : leading ? DURATION - LEAD : startBar * BAR);
@@ -263,7 +349,7 @@ async function boot(): Promise<void> {
       const u = Math.min(DURATION - 0.01, Math.max(0, t));
       if (paused !== null) {
         paused = u;
-        demo.seekRender(u, ctx.getCurrentTexture().createView(), gpu.canvasFormat);
+        draw((g, view) => g.demo.seekRender(u, view, g.gpu.canvasFormat));
       } else playFrom(u);
     };
     const toggle = () => {
@@ -277,7 +363,7 @@ async function boot(): Promise<void> {
         playFrom(t);
       }
     };
-    const panel = q.has('debug') ? new DebugPanel(gpu, demo, songTime, seek) : null;
+    const panel = q.has('debug') ? new DebugPanel(() => stage, seek) : null;
     window.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === ' ') toggle();
       else if (e.key === 'ArrowRight') seek(songTime() + BAR * (e.shiftKey ? 4 : 1));
@@ -287,21 +373,25 @@ async function boot(): Promise<void> {
       e.preventDefault();
     });
     let last = -1;
+    let on: Stage | null = null;
     const frame = () => {
-      if (lost) return;
+      if (over) return;
+      requestAnimationFrame(frame); // first, so that nothing below can end the show
       const t = songTime();
       if (leading && t < DURATION - LEAD - 0.1) {
         leading = false;
         start!.close();
       }
       if (leading) start!.lead(t);
-      else if (t !== last) {
-        demo.render(t, ctx.getCurrentTexture().createView(), gpu.canvasFormat);
-        demo.renderer.pollTiming();
+      else if (t !== last || stage !== on) {
+        draw((g, view) => {
+          g.demo.render(t, view, g.gpu.canvasFormat);
+          g.demo.renderer.pollTiming();
+        });
       }
       last = t;
+      on = stage;
       panel?.update(t);
-      requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   });
@@ -310,6 +400,6 @@ async function boot(): Promise<void> {
 boot().catch((e) => {
   labFailed(e);
   start?.fail(e instanceof NoWebGpuError
-    ? 'This demo needs WebGPU, and this browser does not offer it. A current desktop version of Chrome, Edge or Safari will work.'
+    ? 'This demo needs WebGPU, and this browser does not offer it. A current desktop version of Chrome, Edge, Safari or Firefox should work.'
     : `Something went wrong while loading: ${e instanceof Error ? e.message.split('\n')[0] : e}`);
 });

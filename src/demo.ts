@@ -29,6 +29,8 @@ import { createSignAtlas, defaultSigns } from './world/lettering.ts';
 
 export interface DemoOptions {
   quality: 'low' | 'medium' | 'high';
+  /** The planet is drawn at most this many lines tall and scaled up. Everything indexed stays as it is. */
+  exitLines?: number;
   rawIndex: boolean;
   /** Size of the whole demo in KB, painted on the wall beside the mine mouth. */
   filesize?: string;
@@ -87,7 +89,8 @@ export class Demo {
     const size = internalSize(outW, outH);
     const map = await MapDisplay.create(gpu, world, size.w, size.h);
     const cockpit = await step(CockpitLayer.create(gpu, map.view));
-    const exit = opts.skipExit ? null : await step(ExitScene.create(gpu, outW, outH));
+    const less = Math.min(1, (opts.exitLines ?? Infinity) / outH);
+    const exit = opts.skipExit ? null : await step(ExitScene.create(gpu, Math.round(outW * less), Math.round(outH * less)));
     const blank = d.createTexture({ label: 'no exit', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
     const renderer = await step(IndexedRenderer.create(gpu, shared, size, exit?.view ?? blank.createView(), formats));
     const ctx: Ctx = { gpu, shared, world, mine, props, cockpit };

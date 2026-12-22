@@ -1,8 +1,9 @@
 // The acceptance tests from the brief (section 10).
 //   npm test                          everything
-//   node tests/run.ts loop colors     only these: audio colors seeking loop pipelines
+//   node tests/run.ts loop colors     only these: audio colors seeking loop pipelines shaders
 //   node tests/run.ts --bars 152-177  only the picture tests that touch these bars
 //   --jobs 5                          browsers to run side by side
+import { readFileSync, readdirSync } from 'node:fs';
 import { Page } from '../tools/browser.ts';
 import { run as audio, type Result } from './audio.ts';
 
@@ -64,6 +65,13 @@ if (wants('seeking')) {
     add('Seeking', bad.length === 0 && got.length > 0, bad.length ? bad.slice(0, 6).map(show).join(', ')
       : `${got.length} moments, ${got.length - some.length} identical${some.length ? `, the rest up to ${show(some[0])} (limit 1%)` : ''}`);
   });
+}
+
+if (wants('shaders')) { // Chrome and Safari accept these, Firefox refuses the whole shader
+  const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.wgsl'));
+  const bad = files.filter((f) => /\bfn\s+\w+\s*\([^)]*ptr<\s*(storage|uniform|workgroup)\b/.test(readFileSync(`src/${f}`, 'utf8')));
+  add('Firefox', files.length > 0 && bad.length === 0, bad.length ? `functions take a pointer to storage in ${bad.join(', ')}`
+    : `none of ${files.length} shader files passes a pointer to storage into a function`);
 }
 
 if (wants('loop') && inside(0) && inside(191)) {

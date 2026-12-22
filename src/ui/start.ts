@@ -40,7 +40,7 @@ const LETTERS = [RAMP.VEIN_A, RAMP.SODIUM, RAMP.ACID, RAMP.VEIN_B, RAMP.VEIN_C, 
 export class StartScreen {
   private ink: HTMLCanvasElement;
   private c: CanvasRenderingContext2D;
-  private picture: HTMLCanvasElement;
+  private picture: HTMLElement;
   private button: HTMLButtonElement;
   private status: HTMLElement;
   private gridW: number;
@@ -109,8 +109,15 @@ export class StartScreen {
   attach(demo: Demo, draw: (t: number) => void): void {
     this.demo = demo;
     this.draw = draw;
+    if (this.liveAt < Infinity) return; // the graphics had to start over: carry on
     this.liveAt = performance.now() / 1000;
     document.body.classList.add('live');
+  }
+
+  /** The picture has moved to another element. */
+  show(picture: HTMLElement): void {
+    this.picture = picture;
+    this.layout();
   }
 
   /** Resolves when the visitor starts the demo. */

@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 canvas { image-rendering: pixelated; }
-#screen { position: fixed; inset: 0; margin: auto; display: block; visibility: hidden; }
+#screen { position: fixed; inset: 0; margin: auto; display: block; visibility: hidden; border: 0; pointer-events: none; }
 body.live #screen, body.playing #screen { visibility: visible; }
 /* Everything on the start screen is drawn on this canvas, on the demo's own pixel grid. */
 #ink { position: fixed; pointer-events: none; }

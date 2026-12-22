@@ -10,9 +10,9 @@ export interface Gpu {
 
 export class NoWebGpuError extends Error {}
 
-export async function requestGpu(onLost?: (reason: string) => void): Promise<Gpu> {
-  if (!('gpu' in navigator) || !navigator.gpu) throw new NoWebGpuError('WebGPU is not available');
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+export async function requestGpu(onLost?: (reason: string) => void, api: GPU | undefined = navigator.gpu): Promise<Gpu> {
+  if (!api) throw new NoWebGpuError('WebGPU is not available');
+  const adapter = await api.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new NoWebGpuError('No WebGPU adapter');
   const timestamps = adapter.features.has('timestamp-query');
   const want = (k: 'maxStorageBufferBindingSize' | 'maxBufferSize', v: number) => Math.min(v, adapter.limits[k]);
@@ -51,7 +51,7 @@ export async function requestGpu(onLost?: (reason: string) => void): Promise<Gpu
     device,
     queue: device.queue,
     adapterInfo: `${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.description}`.trim(),
-    canvasFormat: navigator.gpu.getPreferredCanvasFormat(),
+    canvasFormat: api.getPreferredCanvasFormat(),
     timestamps,
     late,
   };
