@@ -28,7 +28,7 @@ import { registerProps } from './scenes/props.ts';
 import { createSignAtlas } from './world/lettering.ts';
 
 export interface DemoOptions {
-  calm: boolean;
+  calm?: boolean; // unused: goes once labs/automap.ts stops passing it
   quality: 'low' | 'medium' | 'high';
   rawIndex: boolean;
   /** Leave out the exit scene, for quick captures of everything else. */
@@ -92,7 +92,7 @@ export class Demo {
     const exit = opts.skipExit ? null : await step(ExitScene.create(gpu, outW, outH));
     const blank = d.createTexture({ label: 'no exit', size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
     const renderer = await step(IndexedRenderer.create(gpu, shared, size, exit?.view ?? blank.createView(), formats));
-    const ctx: Ctx = { gpu, shared, world, mine, props, cockpit, calm: opts.calm };
+    const ctx: Ctx = { gpu, shared, world, mine, props, cockpit };
     const descent = await createDescent(ctx);
     const guard = <T extends Scene>(name: string, p: Promise<T>): Promise<T> => (opts.tolerant
       ? p.catch((e) => {
@@ -102,7 +102,7 @@ export class Demo {
       : p);
     const [geometry, arena] = await Promise.all([
       guard('geometry', createGeometry(ctx)),
-      guard('arena', createArena(gpu, shared, { cockpit, quality: opts.quality, world, calm: opts.calm, mineBehindExit: true })),
+      guard('arena', createArena(gpu, shared, { cockpit, quality: opts.quality, world, mineBehindExit: true })),
     ]);
     const escape = await createEscape(ctx);
     const scenes = await step(Promise.all([
@@ -127,7 +127,6 @@ export class Demo {
 
   state(t: number): FrameState {
     const s = baseState(t);
-    s.calm = this.opts.calm;
     return this.sceneFor(t / BAR).state(t, s);
   }
 

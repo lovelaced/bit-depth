@@ -25,7 +25,7 @@ export function createBreakout(ctx: Ctx, arena: Arena, escape: Scene): Scene {
   let scratch: FrameState | undefined;
   const blocks: MeshInstance[] = [];
   // The number 256 hangs a bar into the shaft. Find it from the portal's side.
-  const home = flightAt(world, 152, ctx.calm);
+  const home = flightAt(world, 152);
   const at = curveAt(world, world.escape, MOUTH + metersToMouth(153));
   const gate = poseInSeg(world.mine, world.escape, at, at.i, home.i);
   return {

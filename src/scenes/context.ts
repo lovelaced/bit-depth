@@ -15,7 +15,6 @@ export interface Ctx {
   /** Debris, numerals and other loose geometry inside the mine. */
   props: MeshLayer;
   cockpit: CockpitLayer;
-  calm: boolean;
 }
 
 export interface Scene {

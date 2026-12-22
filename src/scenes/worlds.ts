@@ -22,13 +22,7 @@ const END = 72;
 
 export interface Switch { from: number; to: number; cathedral: boolean }
 /** Every change of world, in bars. */
-export function switches(calm: boolean): Switch[] {
-  if (calm) { // one-bar fades, and one visit less, so that nothing hurries
-    return [
-      { from: 64, to: 66, cathedral: true }, { from: 68, to: 69, cathedral: false },
-      { from: 69, to: 70, cathedral: true }, { from: 71, to: 72, cathedral: false },
-    ];
-  }
+export function switches(): Switch[] {
   return markers('worlds').map((m) => {
     const len = m.dur >= 1 ? m.dur : 0.125; // the two-bar dissolve, then half a beat for each swap
     // The last one lands on bar 72 instead of starting there: from then on frames are not packed.
@@ -47,7 +41,7 @@ export async function createWorlds(ctx: Ctx): Promise<Scene> {
     worldB: () => other,
     state(t: number, s: FrameState): FrameState {
       const { bar, flight } = flyIn(ctx, t, s);
-      const list = switches(ctx.calm);
+      const list = switches();
       let k = 0;
       while (k + 1 < list.length && bar >= list[k + 1].from) k++;
       const w = list[k];

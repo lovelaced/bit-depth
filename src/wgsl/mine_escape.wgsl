@@ -58,7 +58,6 @@ fn poster(wall: u32, s: f32, w: f32, width: f32, n: vec3f, dist: f32, rocky: boo
     tone = select(tone, 0.9, abs(v) > 0.86 && !left);
   }
   tone = floor(tone * far * 4.0 + 0.5) / 4.0;
-  if (F.calm > 0.5) { tone = array<f32, 4>(0.12, 0.25, 0.0, 0.25)[wall]; solid = 0.0; } // calm version: steady walls, outlines only
   if (gray) { // walls use black and the two middle grays. White belongs to numerals and fire.
     let lit = min(max(tone, solid * 0.6) + 0.10 - n.z * 0.12, 0.67) * smoothstep(150.0, 40.0, dist);
     return min(floor(lit * 3.0 + 0.5) / 3.0, select(0.34, 0.67, dist > 10.0));

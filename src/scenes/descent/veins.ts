@@ -32,7 +32,7 @@ export function veins(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
       const age = t - e.t;
       if (age > 2) break;
       // Starts beside us and runs ahead along the wall, faster than we fly.
-      const s0 = flightAt(ctx.world, e.t / BAR, ctx.calm).s + 3;
+      const s0 = flightAt(ctx.world, e.t / BAR).s + 3;
       const amp = (0.65 + 0.5 * e.vel) * smooth(0, 0.03, age) * (1 - smooth(1.2, 2, age)) * (1 - smooth(31.6, 31.9, bar) * (bar < 32 ? 1 : 0));
       fx.pulses.push({ s: s0 + age * 62, amp, ramp: e.note % 3, width: -3.2 });
     }

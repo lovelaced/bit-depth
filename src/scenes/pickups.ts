@@ -32,7 +32,7 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
     const ahead = p.bar - bar;
     if (ahead < -0.4 || ahead > (p.bar === BORN ? 0.34 : 2.6)) continue;
     if (ahead <= 0) { // collected: a short flare of its color in the cockpit
-      const k = Math.exp(ahead * BAR * 9) * (ctx.calm ? 0.35 : 1);
+      const k = Math.exp(ahead * BAR * 9);
       if (p.kind <= PICKUP.KEY_RED) flash = Math.max(flash, k);
       const ramp = p.kind <= PICKUP.KEY_RED ? KEY_RAMP[p.kind] : [RAMP.PHOSPHOR, RAMP.COLD, RAMP.SODIUM][p.kind - 3];
       // Mostly inside the cockpit. Only a little spills onto the walls, or the whole frame would turn one color.
@@ -40,13 +40,13 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
       s.lights.push({ pos, range: 8, lum: 2.2 * k, ramp, meshOnly: true }, { pos, range: 9, lum: 0.5 * k, ramp });
       continue;
     }
-    const f = flightAt(ctx.world, p.bar, ctx.calm);
+    const f = flightAt(ctx.world, p.bar);
     const pose = relate(ctx.world, f, now);
     const at = add(pose.pos, xform(pose.basis, [0, -0.35, 0]));
     const from = out.length;
     pickupInstances(at, pose.basis, p.kind, t, p.seed, p.wild, out);
     // Infected pickups come apart into copies of themselves that whirl around the real one and close in as we reach it.
-    const copies = ctx.calm || p.wild < 0.05 ? 0 : p.wild < 0.35 ? 2 : p.wild < 0.7 ? 3 : 5;
+    const copies = p.wild < 0.05 ? 0 : p.wild < 0.35 ? 2 : p.wild < 0.7 ? 3 : 5;
     for (let c = 0; c < copies; c++) {
       const a = TAU * (c / copies + (p.seed > 0.5 ? 1 : -1) * (t / BAR) * (0.8 + p.wild * 1.2));
       const r = (0.9 + 1.5 * p.wild) * smooth(0.02, 0.5, ahead) * (1 + 0.25 * Math.sin(t * 5 + c));

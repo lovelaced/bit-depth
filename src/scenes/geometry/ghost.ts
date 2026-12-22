@@ -41,8 +41,8 @@ export function addGhost(l: MeshLayer): void {
 }
 
 /** Pose of the other ship in the space of our current segment. */
-export function besidePose(w: MineWorld, bar: number, now: Flight, calm: boolean): { pos: V3; basis: Basis } {
-  const then = flightAt(w, bar - 4, calm);
+export function besidePose(w: MineWorld, bar: number, now: Flight): { pos: V3; basis: Basis } {
+  const then = flightAt(w, bar - 4);
   const track = curveAt(w, w.inbound, then.s);
   const at = curveAt(w, w.inbound, ORIGIN + distanceAtBar(bar) + BESIDE.ahead);
   const off = xformInv(track.basis, sub(then.ship.pos, track.pos));

@@ -53,10 +53,10 @@ export async function createGeometry(ctx: Ctx): Promise<Scene> {
           u[12 + n] = e.vel * Math.exp(-age * 1.1);
           n++;
         }
-        glance(s, bar, ctx.calm);
+        glance(s, bar);
         if (bar > 73 && bar < 79.5) {
           const snare = L.snare.env(t, 0.14);
-          drawGhost(own, s, besidePose(ctx.world, bar, flight, ctx.calm), t, snare);
+          drawGhost(own, s, besidePose(ctx.world, bar, flight), t, snare);
         }
         u[3] = smooth(72, 73, bar); // the glow behind the windows
       }

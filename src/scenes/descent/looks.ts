@@ -35,16 +35,14 @@ const STEPS: readonly number[] = (() => {
 const RING = [RAMP.VEIN_A, RAMP.VEIN_B, RAMP.VEIN_C];
 
 /** Sets palette A for song time t, bars 39.5 to 64. */
-export function look(out: Palette, t: number, calm: boolean): void {
+export function look(out: Palette, t: number): void {
   const bar = t / BAR;
   let k = LOOKS.length - 1;
   while (k > 0 && bar < LOOKS[k].bar) k--;
-  if (calm && k > 0) mixPalettes(out, LOOKS[k - 1].p, LOOKS[k].p, smooth(LOOKS[k].bar, LOOKS[k].bar + 1, bar));
-  else out.set(LOOKS[k].p);
+  out.set(LOOKS[k].p);
   if (bar >= 40) {
     let n = 0;
-    if (calm) n = Math.floor(bar - 40) + smooth(0, 1, bar % 1); // one slow slide per bar
-    else while (n < STEPS.length && STEPS[n] <= t + 1e-6) n++;
+    while (n < STEPS.length && STEPS[n] <= t + 1e-6) n++;
     cycleRamps(out, RING, n);
   }
   // Everything drains into the 16 colors of the two-worlds scene. There a few frames early, so the cut cannot show.

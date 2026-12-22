@@ -63,7 +63,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
       const st = ESCAPE_STAGES[k];
       const prev = ESCAPE_STAGES[Math.max(0, k - 1)];
       const into = (t - st.bar * BAR) / BEAT; // beats since the stage began
-      const slide = k === 0 ? 1 : ctx.calm ? smooth(0, 4, into) : smooth(0, 1, into);
+      const slide = k === 0 ? 1 : smooth(0, 1, into);
       const done = slide >= 1;
 
       props.clear();
@@ -114,7 +114,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
       fx.flow = -t * 9;
       fx.veins = two ? 0 : k < 3 ? 0.9 : 0.5;
       // Walls come apart, a little more with every color lost.
-      fx.crumble = two ? 0 : mix(0.35, 1, smooth(152, 164, bar)) * (ctx.calm ? 0.6 : 1);
+      fx.crumble = two ? 0 : mix(0.35, 1, smooth(152, 164, bar));
       fx.fire = mix(0.5, 1.2, smooth(152, 160, bar));
       fx.wet = 0.8;
       fx.door = () => 1;
@@ -186,7 +186,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
 
       // Dust and embers hang still in the tunnel; at this speed they become streaks.
       const streak = flight.speed * 0.035;
-      for (let q = 0; q < (ctx.calm ? 16 : two ? 40 : 70); q++) {
+      for (let q = 0; q < (two ? 40 : 70); q++) {
         const cell = Math.floor(D / 105 + hash(q * 3 + 2));
         const d = (cell - hash(q * 3 + 2)) * 105 + hash(q * 5 + cell * 17) * 105;
         const near = D - d;

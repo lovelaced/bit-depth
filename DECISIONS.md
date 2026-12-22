@@ -45,14 +45,10 @@ Departures from the build brief, and choices it left open.
   is called the warship. Instead: quad lasers, plasma bursts, and bullet time at 112.5, 126.25, 134-138 and 149.5.
 - **Rule 7 is relaxed for the ship** (jet, Dec 22): it may closely follow the original Descent ship, or better it. It is still
   modeled from scratch in code, with no files, names or logos from the game.
+- **No flash limit and no calm version** (jet, Dec 22: "This is demoscene"). Rule 8 and section 8's flash and calm-mode parts of
+  the brief no longer apply. The start screen keeps one line that warns about strobing.
 - **Homecoming:** from bar 187 the opening scene is drawn at negative time around the planet on the map screen, starting gray.
   The last frame runs into the first by construction.
-
-## Flash measurement
-
-`tests/flash.ts` counts a region as flashing when cells covering over a quarter of the frame change in the same direction
-within 100 ms by at least 10% of full brightness. It also reports a stricter advisory number where every cell counts alone.
-It is a tool for staying clear of trouble, not a certification.
 
 ## Architecture
 

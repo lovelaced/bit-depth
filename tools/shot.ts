@@ -2,7 +2,7 @@
 //   node tools/shot.ts --page /labs/ship.html --t 1.5,3 --size 960x540 --out shots/ship.png
 //   node tools/shot.ts --bars 104-108 --n 16 --cols 4 --size 480x270 --out shots/boss.png
 // Without --page it uses the full demo. --bar 12.5 is shorthand for one time in bars.
-// --query "quality=low&calm=1" adds URL options. --eval "expr" prints a value from the page.
+// --query "quality=low" adds URL options. --eval "expr" prints a value from the page.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Page } from './browser.ts';

@@ -14,7 +14,6 @@ const q = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('screen');
 const options = (): DemoOptions => ({
-  calm: q.has('calm') || $<HTMLInputElement>('calm').checked,
   quality: (['low', 'medium', 'high'].includes(q.get('quality') ?? '') ? q.get('quality') : 'high') as DemoOptions['quality'],
   rawIndex: q.get('debug') === 'indices',
   skipExit: q.has('noexit'),
@@ -86,38 +85,6 @@ async function harness(gpu: Gpu): Promise<void> {
         parts.push(await blobToBase64(new Blob([img.data as Uint8Array<ArrayBuffer>])));
       }
       return parts;
-    },
-    /**
-     * Play k0..k0+n at 60 fps and return, per frame, relative luminance on a 32x18 grid (0..255, linear)
-     * followed by the share of saturated red in each cell.
-     */
-    async luma(k0: number, n: number, first: boolean) {
-      const { demo, out } = await get(960, 540);
-      const lin = Float32Array.from({ length: 256 }, (_, i) => (i <= 10 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
-      const res = new Uint8Array(n * 32 * 18 * 2);
-      for (let k = 0; k < n; k++) {
-        const t = (k0 + k) / 60 + 1e-5;
-        if (first && k === 0) demo.seekRender(t, out.createView(), 'rgba8unorm');
-        else demo.render(t, out.createView(), 'rgba8unorm');
-        const { data } = await readTexture(gpu, out);
-        const sum = new Float32Array(576);
-        const red = new Float32Array(576);
-        for (let y = 0; y < 540; y += 2) {
-          const cy = Math.floor(y / 30) * 32;
-          for (let x = (y >> 1) & 1; x < 960; x += 2) {
-            const o = (y * 960 + x) * 4;
-            const R = lin[data[o]], G = lin[data[o + 1]], B = lin[data[o + 2]];
-            const c = cy + Math.floor(x / 30);
-            sum[c] += 0.2126 * R + 0.7152 * G + 0.0722 * B;
-            if (R / (R + G + B + 1e-4) >= 0.8 && R > 0.1) red[c]++;
-          }
-        }
-        for (let c = 0; c < 576; c++) {
-          res[(k * 2) * 576 + c] = Math.round((sum[c] / 225) * 255);
-          res[(k * 2 + 1) * 576 + c] = Math.round((red[c] / 225) * 255);
-        }
-      }
-      return blobToBase64(new Blob([res]));
     },
     /** Distinct colors on screen after seeking to each time. */
     async colors(ts: number[], w: number, h: number) {
@@ -256,7 +223,6 @@ async function boot(): Promise<void> {
   const btn = $<HTMLButtonElement>('start');
   btn.disabled = false;
   btn.focus();
-  $('calm').addEventListener('change', () => { demo.opts.calm = options().calm; demo.ctx.calm = demo.opts.calm; });
 
   btn.addEventListener('click', () => {
     if (!q.has('debug')) void document.documentElement.requestFullscreen?.().catch(() => {});

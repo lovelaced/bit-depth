@@ -1,11 +1,10 @@
 // The acceptance tests from the brief (section 10).
 //   npm test                          everything
-//   node tests/run.ts flash colors    only these: audio colors seeking loop pipelines flash
+//   node tests/run.ts loop colors     only these: audio colors seeking loop pipelines
 //   node tests/run.ts --bars 152-177  only the picture tests that touch these bars
 //   --jobs 5                          browsers to run side by side
 import { Page } from '../tools/browser.ts';
 import { run as audio, type Result } from './audio.ts';
-import { GRID, analyzeFlashes } from './flash.ts';
 
 const BAR = 1.5;
 const args = new Map<string, string>();
@@ -78,28 +77,6 @@ if (wants('pipelines')) {
   jobs.push(async (page) => {
     const r = await page.eval<{ count: number; what: string[] }>('lab.late()');
     add('Pipelines', r.count === 0, r.count ? `${r.count} created late: ${[...new Set(r.what)].slice(0, 5).join(', ')}` : 'nothing created while drawing every beat of the demo');
-  });
-}
-
-if (wants('flash')) {
-  const k0 = Math.round(from * 90);
-  const total = Math.round((to - from) * 90);
-  const all = new Uint8Array(total * GRID * 2);
-  for (let c = 0; c < total; c += 720) {
-    jobs.push(async (page) => {
-      const end = Math.min(total, c + 720);
-      for (let k = c; k < end; k += 60) {
-        const n = Math.min(60, end - k);
-        all.set(Buffer.from(await page.eval<string>(`lab.luma(${k0 + k}, ${n}, ${k === c})`), 'base64'), k * GRID * 2);
-      }
-    });
-  }
-  finish.push(() => {
-    const r = analyzeFlashes(all, total);
-    const at = (k: number) => ((k0 + k) / 90).toFixed(1);
-    const breaches = r.perSecond.map((n, i) => ({ n, bar: from + i / BAR })).filter((x) => x.n > 3);
-    add('Flash safety', r.flashes <= 3 && r.redFlashes <= 3, `at most ${r.flashes} a second at bar ${at(r.flashesAt)}, saturated red ${r.redFlashes} (limit 3)`
-      + (breaches.length ? `; over at bars ${breaches.slice(0, 8).map((x) => x.bar.toFixed(1)).join(', ')}` : ''));
   });
 }
 

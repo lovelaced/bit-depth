@@ -75,9 +75,8 @@ export function doorGlow(t: number): number {
 
 /** The headlight hangs a little loose: it arrives late in bends and nods as we fly. */
 export function swayHeadlight(ctx: Ctx, s: FrameState, now: Flight, t: number): void {
-  const late = relate(ctx.world, flightAt(ctx.world, (t - 0.2) / BAR, ctx.calm), now);
-  const k = ctx.calm ? 0.4 : 1;
-  const sway = mulB(late.basis, ypr(0.075 * k * noise1(t * 0.55, 201), 0.05 * k * noise1(t * 0.7, 202) + 0.03));
+  const late = relate(ctx.world, flightAt(ctx.world, (t - 0.2) / BAR), now);
+  const sway = mulB(late.basis, ypr(0.075 * noise1(t * 0.55, 201), 0.05 * noise1(t * 0.7, 202) + 0.03));
   s.shipBasis = mixB(sway, s.shipBasis, smooth(62.5, SETTLED, t / BAR)); // steady again for the next scene
 }
 

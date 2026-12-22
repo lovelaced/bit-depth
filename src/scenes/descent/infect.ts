@@ -43,7 +43,7 @@ function findEyes(ctx: Ctx): Eye[] {
 
 /** Where the ship is, seen from an eye: yaw and pitch as tangents in the door's own frame. */
 function towardShip(ctx: Ctx, e: Eye, bar: number): [number, number] {
-  const f = flightAt(ctx.world, bar, ctx.calm);
+  const f = flightAt(ctx.world, bar);
   const route = f.route;
   const i = route.indexOf(e.seg.id);
   if (Math.abs(i - f.i) > 9) return [0, 0];

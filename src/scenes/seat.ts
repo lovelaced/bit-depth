@@ -12,13 +12,12 @@ export interface Jolt {
   t: number; // seconds
   amp: number; // meters
 }
-const shake = (t: number, jolts: readonly Jolt[], calm: boolean): { pos: V3; rot: Basis } => {
+const shake = (t: number, jolts: readonly Jolt[]): { pos: V3; rot: Basis } => {
   let a = 0;
   for (const j of jolts) {
     const x = t - j.t;
     if (x >= 0 && x < 0.45) a += j.amp * (1 - x / 0.45) ** 2;
   }
-  if (calm) a *= 0.5;
   if (a === 0) return { pos: [0, 0, 0], rot: ypr(0, 0) };
   const n = (k: number) => noise1(t * 17, k + 40);
   return { pos: [n(1) * a, n(2) * a, 0], rot: ypr(n(3) * a * 0.12, n(4) * a * 0.12, n(5) * a * 0.18) };
@@ -31,9 +30,9 @@ const shake = (t: number, jolts: readonly Jolt[], calm: boolean): { pos: V3; rot
 export function sit(ctx: Ctx, s: FrameState, t: number, fovX: number, jolts: readonly Jolt[] = [], lag = 0.5): Flight {
   const w = ctx.world;
   const pose = (tt: number, ref?: Flight): { pos: V3; basis: Basis; ship: { pos: V3; basis: Basis }; f: Flight } => {
-    const f = flightAt(w, tt / 1.5, ctx.calm);
-    const late = relate(w, flightAt(w, (tt - 0.075) / 1.5, ctx.calm), f);
-    const k = shake(tt, jolts, ctx.calm);
+    const f = flightAt(w, tt / 1.5);
+    const late = relate(w, flightAt(w, (tt - 0.075) / 1.5), f);
+    const k = shake(tt, jolts);
     const basis = mulB(mixB(f.ship.basis, late.basis, lag), k.rot);
     const pos = add(f.ship.pos, xform(f.ship.basis, k.pos));
     if (!ref || ref.i === f.i) return { pos, basis, ship: f.ship, f };
