@@ -1,0 +1,236 @@
+import type { Gpu } from '../gpu/device.ts';
+import { shader } from '../gpu/shader.ts';
+import { IndexedRenderer } from '../engine/indexed.ts';
+import { RAMP } from '../engine/ramps.ts';
+import { Shared } from '../engine/shared.ts';
+import { DEPTH_STATE, GBUFFER_TARGETS, VOLUME_TARGETS } from '../engine/types.ts';
+import type { FrameState, Layer } from '../engine/types.ts';
+import type { V3 } from '../engine/math.ts';
+import { xform } from '../engine/math.ts';
+import { DOOR, FLAG } from './mine.ts';
+import type { Mat, Mine } from './mine.ts';
+
+const SEG_FLOATS = 84;
+const MAT_ORDER: Mat[] = [
+  'rock_a', 'rock_b', 'rock_vein', 'steel', 'panel_a', 'panel_b', 'tech', 'light', 'grate', 'hazard',
+  'pipes', 'cables', 'concrete', 'rust', 'tread', 'flesh_a', 'flesh_b', 'machine',
+];
+/** Texture layer name, base ramp, second ramp, gloss. Entries 18-21 are doors, frames, iris blades, spare. */
+const MAT_TABLE: [string, number, number, number][] = [
+  ['rock_a', RAMP.ROCK, RAMP.VEIN_A, 0.1], ['rock_b', RAMP.SLATE, RAMP.VEIN_B, 0.15], ['rock_vein', RAMP.ROCK, RAMP.VEIN_A, 0.25],
+  ['riveted_steel', RAMP.STEEL, RAMP.RUST, 0.45], ['steel_panel_a', RAMP.SLATE, RAMP.RUST, 0.45], ['steel_panel_b', RAMP.STEEL, RAMP.RUST, 0.45],
+  ['tech_panel', RAMP.STEEL, RAMP.PHOSPHOR, 0.4], ['light_strip', RAMP.STEEL, RAMP.SODIUM, 0.4], ['grate', RAMP.STEEL, RAMP.RUST, 0.4],
+  ['hazard', RAMP.STEEL, RAMP.HAZARD, 0.35], ['pipe_wall', RAMP.SLATE, RAMP.RUST, 0.4], ['cable_wall', RAMP.STEEL, RAMP.TRIM, 0.3],
+  ['concrete_worn', RAMP.ROCK, RAMP.RUST, 0.1], ['rust_plate', RAMP.RUST, RAMP.STEEL, 0.25], ['floor_tread', RAMP.STEEL, RAMP.RUST, 0.5],
+  ['flesh_a', RAMP.FLESH, RAMP.VEIN_A, 0.8], ['flesh_b', RAMP.FLESH, RAMP.VEIN_C, 0.9], ['machine_side', RAMP.HAZARD, RAMP.STEEL, 0.4],
+  ['door_skin', RAMP.STEEL, RAMP.HAZARD, 0.5], ['riveted_steel', RAMP.STEEL, RAMP.RUST, 0.45], ['iris_blade', RAMP.STEEL, RAMP.HAZARD, 0.6],
+  ['steel_panel_a', RAMP.SLATE, RAMP.RUST, 0.4],
+];
+
+/** Per-frame controls for the mine. The scenes fill this in. */
+export interface MineFx {
+  /** Up to 8 light pulses running along the veins and pipes. */
+  pulses: { s: number; amp: number; ramp: number; width: number }[];
+  breatheAt: number;
+  breathe: number;
+  infect: number;
+  melt: number;
+  liquid: number;
+  wet: number;
+  flow: number;
+  dry: number;
+  outside: number;
+  hurt: number;
+  exitAperture: number;
+  veins: number;
+  look: [number, number, number, number];
+  gfx: number;
+  /** Per segment: door opening 0..1, lamp level, flash. */
+  door(seg: number): number;
+  lamp(seg: number): number;
+  flash(seg: number): number;
+}
+export const defaultFx = (): MineFx => ({
+  pulses: [], breatheAt: 0, breathe: 0, infect: 0, melt: 0, liquid: 0, wet: 0.6, flow: 0, dry: 0, outside: 0,
+  hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, door: () => 1, lamp: () => 1, flash: () => 0,
+});
+
+export interface SignRect { x: number; y: number; w: number; h: number }
+
+export class MineBuffers {
+  readonly layout: GPUBindGroupLayout;
+  readonly group: GPUBindGroup;
+  private gpu: Gpu;
+  private mine: Mine;
+  private dyn: GPUBuffer;
+  private uni: GPUBuffer;
+  private dynData: Float32Array;
+  private u = new Float32Array(32 + 20 + 96);
+
+  constructor(gpu: Gpu, mine: Mine, materialLayers: Record<string, number>, signRects: Map<string, SignRect>) {
+    this.gpu = gpu;
+    this.mine = mine;
+    const d = gpu.device;
+    const n = mine.segs.length;
+    const data = new Float32Array(n * SEG_FLOATS);
+    const ui = new Uint32Array(data.buffer);
+    const si = new Int32Array(data.buffer);
+    mine.segs.forEach((s, k) => {
+      let o = k * SEG_FLOATS;
+      const [a, b, c, e] = s.entry;
+      data.set([...a, ...b, ...c, ...e], o);
+      o += 8;
+      const X = s.exit.map((q) => {
+        const v = xform(s.exitBasis, [q[0], q[1], 0]);
+        return [v[0] + s.exitPos[0], v[1] + s.exitPos[1], v[2] + s.exitPos[2]] as V3;
+      });
+      const v3 = (v: V3) => {
+        data.set(v, o);
+        o += 4;
+      };
+      v3(X[0]); si[o - 1] = s.next;
+      v3(X[1]); si[o - 1] = s.prev;
+      v3(X[2]); si[o - 1] = s.side;
+      v3(X[3]); ui[o - 1] = s.flags;
+      v3(s.exitBasis.r); data[o - 1] = s.s0;
+      v3(s.exitBasis.u); data[o - 1] = s.len;
+      v3(s.exitBasis.f); data[o - 1] = s.facet;
+      v3(s.exitPos); data[o - 1] = s.seed;
+      const p = s.prev >= 0 ? mine.segs[s.prev] : undefined;
+      const fromExit = p && p.next === s.id;
+      v3(s.parentBasis.r); ui[o - 1] = fromExit ? DOOR[p.door] : 0;
+      v3(s.parentBasis.u); ui[o - 1] = DOOR[s.door];
+      v3(s.parentBasis.f); ui[o - 1] = fromExit ? p.doorRamp : 0;
+      v3(s.parentPos); ui[o - 1] = s.doorRamp;
+      s.mats.forEach((m, i) => { ui[o + i] = MAT_ORDER.indexOf(m); });
+      o += 4;
+      data.set(s.hole, o);
+      o += 4;
+      for (let i = 0; i < 2; i++) {
+        const l = s.lamps[i];
+        if (l) data.set([...l.pos, l.lum], o);
+        o += 4;
+      }
+      ui[o] = s.lamps[0]?.ramp ?? 0;
+      ui[o + 1] = s.lamps[1]?.ramp ?? 0;
+      ui[o + 2] = s.sideWall;
+      ui[o + 3] = s.sign?.wall ?? 9;
+      o += 4;
+      const r = s.sign && signRects.get(s.sign.text);
+      if (s.sign && r) {
+        data.set([r.x, r.y, r.w, r.h], o);
+        const hh = s.sign.height / 2;
+        const hw = Math.min((hh * r.w) / r.h, s.len * 0.42);
+        data.set([s.sign.along * s.len, s.sign.across, hw / 0.94, hh / 0.82], o + 4);
+      }
+    });
+    const segBuf = d.createBuffer({ label: 'segs', size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    gpu.queue.writeBuffer(segBuf, 0, data);
+    this.dynData = new Float32Array(n * 4);
+    this.dyn = d.createBuffer({ label: 'seg-dyn', size: n * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    this.uni = d.createBuffer({ label: 'mine-u', size: this.u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 52 + i * 4));
+    const vis = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE;
+    this.layout = d.createBindGroupLayout({
+      label: 'mine',
+      entries: [
+        { binding: 0, visibility: vis, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: vis, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: vis, buffer: { type: 'uniform' } },
+      ],
+    });
+    this.group = d.createBindGroup({
+      layout: this.layout,
+      entries: [
+        { binding: 0, resource: { buffer: segBuf } },
+        { binding: 1, resource: { buffer: this.dyn } },
+        { binding: 2, resource: { buffer: this.uni } },
+      ],
+    });
+  }
+
+  update(fx: MineFx, shipS: number): void {
+    const { u, dynData } = this;
+    u.fill(0, 0, 32);
+    for (let i = 0; i < Math.min(8, fx.pulses.length); i++) {
+      const p = fx.pulses[i];
+      u[i * 4] = p.s;
+      u[i * 4 + 1] = p.amp;
+      u[i * 4 + 2] = p.ramp;
+      u[i * 4 + 3] = p.width;
+    }
+    u[32] = fx.breatheAt;
+    u[33] = fx.breathe;
+    u[34] = fx.infect;
+    u[35] = fx.melt;
+    u[36] = fx.liquid;
+    u[37] = fx.wet;
+    u[38] = fx.flow;
+    u[39] = fx.dry;
+    u[40] = fx.outside;
+    u[41] = fx.hurt;
+    u[42] = fx.exitAperture;
+    u[43] = fx.veins;
+    for (let i = 0; i < 4; i++) u[44 + i] = fx.look[i];
+    u[48] = shipS;
+    u[49] = fx.gfx;
+    this.gpu.queue.writeBuffer(this.uni, 0, u);
+    const n = this.mine.segs.length;
+    for (let i = 0; i < n; i++) {
+      dynData[i * 4] = fx.door(i);
+      dynData[i * 4 + 1] = fx.lamp(i);
+      dynData[i * 4 + 2] = fx.flash(i);
+    }
+    this.gpu.queue.writeBuffer(this.dyn, 0, dynData);
+  }
+}
+
+export class MineLayer implements Layer {
+  fx: MineFx = defaultFx();
+  shipS = 0;
+  readonly buffers: MineBuffers;
+  private geo: GPURenderPipeline;
+  private fog: GPURenderPipeline;
+
+  private constructor(buffers: MineBuffers, geo: GPURenderPipeline, fog: GPURenderPipeline) {
+    this.buffers = buffers;
+    this.geo = geo;
+    this.fog = fog;
+  }
+
+  static async create(gpu: Gpu, buffers: MineBuffers): Promise<MineLayer> {
+    const d = gpu.device;
+    const [gm, fm] = await Promise.all([
+      shader(gpu, 'mine', { MINE_GROUP: 1, WORLD_B: false }),
+      shader(gpu, 'mine_fog', { MINE_GROUP: 2, WORLD_B: false }),
+    ]);
+    const [geo, fog] = await Promise.all([
+      d.createRenderPipelineAsync({
+        label: 'mine',
+        layout: d.createPipelineLayout({ bindGroupLayouts: [Shared.layout(gpu), buffers.layout] }),
+        vertex: { module: gm }, fragment: { module: gm, targets: GBUFFER_TARGETS }, depthStencil: DEPTH_STATE,
+      }),
+      d.createRenderPipelineAsync({
+        label: 'mine-fog',
+        layout: d.createPipelineLayout({ bindGroupLayouts: [Shared.layout(gpu), IndexedRenderer.gbufferLayout(gpu), buffers.layout] }),
+        vertex: { module: fm }, fragment: { module: fm, targets: VOLUME_TARGETS },
+      }),
+    ]);
+    return new MineLayer(buffers, geo, fog);
+  }
+
+  prepare(): void {
+    this.buffers.update(this.fx, this.shipS);
+  }
+  draw(pass: GPURenderPassEncoder): void {
+    pass.setPipeline(this.geo);
+    pass.setBindGroup(1, this.buffers.group);
+    pass.draw(3);
+  }
+  volume(pass: GPURenderPassEncoder): void {
+    pass.setPipeline(this.fog);
+    pass.setBindGroup(2, this.buffers.group);
+    pass.draw(3);
+  }
+}
+export { FLAG };

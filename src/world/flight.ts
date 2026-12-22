@@ -1,0 +1,92 @@
+// The ship's path through the mine: a smooth curve through the portals, with a pilot on top of it.
+import { add, clamp, mix, mixB, mul, mulB, noise1, smooth, sub, xform, xformInv, ypr, lookAt } from '../engine/math.ts';
+import type { Basis, V3 } from '../engine/math.ts';
+import { locate, poseInSeg } from './mine.ts';
+import type { Pose } from './mine.ts';
+import type { MineWorld } from './route.ts';
+import { MOUTH, ORIGIN } from './route.ts';
+import { distanceAtBar, metersToMouth } from './speed.ts';
+
+/** The route curve at distance s: position and portal-aligned frame, in the segment's own space. */
+export function curveAt(w: MineWorld, route: readonly number[], s: number): Pose & { i: number } {
+  const { seg, along, i } = locate(w.mine, route, s);
+  const t = along;
+  const L = seg.len;
+  const P3 = seg.exitPos;
+  const f3 = seg.exitBasis.f;
+  // Hermite with portal normals as tangents.
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h1 = t3 - 2 * t2 + t;
+  const h2 = -2 * t3 + 3 * t2;
+  const h3 = t3 - t2;
+  const pos: V3 = [
+    P3[0] * h2 + f3[0] * L * h3,
+    P3[1] * h2 + f3[1] * L * h3,
+    L * h1 + P3[2] * h2 + f3[2] * L * h3,
+  ];
+  const basis = mixB({ r: [1, 0, 0], u: [0, 1, 0], f: [0, 0, 1] }, seg.exitBasis, clamp(t));
+  return { seg: seg.id, pos, basis, i };
+}
+
+/** Signed bend of the route near s in radians per meter: x = right, y = up. */
+function bend(w: MineWorld, route: readonly number[], s: number, span = 7): [number, number] {
+  const a = curveAt(w, route, s - span / 2);
+  const b0 = curveAt(w, route, s + span / 2);
+  const b = poseInSeg(w.mine, route, b0, b0.i, a.i);
+  const f = xformInv(a.basis, b.basis.f);
+  return [Math.atan2(f[0], f[2]) / span, Math.atan2(f[1], f[2]) / span];
+}
+
+export interface Flight {
+  ship: Pose;
+  i: number; // route index of ship.seg
+  route: readonly number[];
+  s: number; // route distance
+  speed: number; // m/s, signed along the direction of flight
+  reverse: boolean;
+}
+
+/** Where the ship is at a bar. Bars 0-80 fly in, bars 152-176 fly out along the same segments. */
+export function flightAt(w: MineWorld, bar: number, calm = false): Flight {
+  const out = bar >= 120;
+  const route = out ? w.escape : w.inbound;
+  const dist = (b: number) => (out ? MOUTH + metersToMouth(b) : ORIGIN + distanceAtBar(b));
+  const s = dist(bar);
+  const sign = out ? -1 : 1;
+  const speed = ((dist(bar + 0.01) - dist(bar - 0.01)) / 0.03) * sign;
+  const c = curveAt(w, route, s);
+
+  // The pilot looks through the bend, brakes late and swings a little wide.
+  const reach = out ? mix(16, 26, clamp((bar - 152) / 24)) : 5.5 + speed * 0.12;
+  const a0 = curveAt(w, route, s + sign * reach);
+  const ahead = poseInSeg(w.mine, route, a0, a0.i, c.i);
+  const [bx, by] = bend(w, route, s + sign * 3);
+  const [lx, ly] = bend(w, route, s - sign * 5); // where we were: the late half of the overshoot
+  const wide = clamp(speed / 24, 0, 1.4);
+  const T = bar * 1.5;
+  const drift: V3 = [
+    clamp(-bx * 7 * wide - (lx - bx) * 5, -1.3, 1.3) + noise1(T * 0.37, 1) * 0.35,
+    clamp(-by * 6 * wide - (ly - by) * 4, -1.1, 1.1) + noise1(T * 0.31, 2) * 0.28 - 0.2,
+    0,
+  ];
+  const hover = 1 - smooth(3, 5, bar);
+  const bob = !out ? hover * Math.sin(T * 1.7) * 0.14 : 0;
+  const pos = add(c.pos, xform(c.basis, [drift[0] * (1 - hover), drift[1] * (1 - hover) + bob, 0]));
+
+  const up = c.basis.u;
+  const target = add(ahead.pos, xform(ahead.basis, [drift[0] * 0.3, drift[1] * 0.3, 0]));
+  let basis: Basis = lookAt(pos, target, up);
+  const dir = out ? -1 : 1;
+  const [bankBend] = bend(w, route, s + sign * 4, Math.max(8, speed * 0.42));
+  const bank = clamp(bankBend * dir * speed * 0.28, -0.75, 0.75) * (calm ? 0.5 : 1);
+  const wobble = (noise1(T * 0.9, 3) * 0.02 + noise1(T * 2.3, 4) * 0.008) * (calm ? 0.4 : 1);
+  basis = mulB(basis, ypr(noise1(T * 0.7, 5) * 0.012, noise1(T * 0.8, 6) * 0.01, bank + wobble));
+  return { ship: { seg: c.seg, pos, basis }, i: c.i, route, s, speed, reverse: out };
+}
+
+/** Express another flight's pose in this flight's segment. */
+export const relate = (w: MineWorld, from: Flight, to: Flight): Pose => poseInSeg(w.mine, to.route, from.ship, from.i, to.i);
+
+export const offset = (p: Pose, v: V3): V3 => add(p.pos, xform(p.basis, v));
+export { mul, sub };
