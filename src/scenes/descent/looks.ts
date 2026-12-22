@@ -1,17 +1,14 @@
 // The color script for bars 39.5-64: one palette every four bars, changing only on downbeats.
-import { PALETTES, cycleRamps, meanLightness, mixPalettes, packedPalette } from '../../engine/palettes.ts';
+import { PALETTES, cycleRamps, meanLightness, mixPalettes } from '../../engine/palettes.ts';
 import type { Palette } from '../../engine/palettes.ts';
 import { RAMP } from '../../engine/ramps.ts';
 import { score } from '../../score/index.ts';
 import { BAR, BEAT } from '../../timeline.ts';
 import { smooth } from '../util.ts';
+import { packedMine } from '../worlds.ts';
 
-/**
- * The palette bar 63 slides into: 16 colors, one per shade, shared by all 16 ramps. It is `acid` seen through
- * SIXTEEN, so a packed two-worlds frame can start from exactly this look.
- */
-export const SIXTEEN = (shade: number): number => (shade < 5 ? RAMP.SLATE : shade < 9 ? RAMP.COLD : shade < 12 ? RAMP.VEIN_A : RAMP.VEIN_C);
-export const HANDOVER: Palette = packedPalette(PALETTES.acid, SIXTEEN, false);
+/** From here to bar 64 the picture is exactly what the two-worlds scene opens with. */
+export const SETTLED = 63.95;
 
 const LOOKS: readonly { bar: number; p: Palette }[] = [
   { bar: 39.5, p: PALETTES.wrong },
@@ -50,6 +47,6 @@ export function look(out: Palette, t: number, calm: boolean): void {
     else while (n < STEPS.length && STEPS[n] <= t + 1e-6) n++;
     cycleRamps(out, RING, n);
   }
-  // Everything drains into one gradient, ready for the world that hides inside it.
-  if (bar > 63) mixPalettes(out, out.slice(), HANDOVER, smooth(63, 64, bar));
+  // Everything drains into the 16 colors of the two-worlds scene. There a few frames early, so the cut cannot show.
+  if (bar > 63) mixPalettes(out, out.slice(), packedMine, smooth(63, SETTLED, bar));
 }

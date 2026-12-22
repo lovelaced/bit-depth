@@ -48,6 +48,9 @@ export interface MineFx {
   gfx: number;
   /** Brightness of the color in the glass pipes. */
   pipeGlow: number;
+  /** Escape: how far wall slabs break loose (1 = up to 0.85 m), and the fire behind them. */
+  crumble: number;
+  fire: number;
   /** 1 = the yard is flooded with white light. */
   white: number;
   // Scenes 1 to 3, see wgsl/mine_infect.wgsl.
@@ -71,7 +74,7 @@ export interface MineFx {
 }
 export const defaultFx = (): MineFx => ({
   pulses: [], breatheAt: 0, breathe: 0, infect: 0, melt: 0, liquid: 0, wet: 0.6, flow: 0, dry: 0, outside: 0,
-  hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, white: 0, pipeGlow: 1,
+  hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, white: 0, pipeGlow: 1, crumble: 0, fire: 0,
   vein: [0, 0, 0], eye: [0.62, 1.8, RAMP.ACID, RAMP.SODIUM], panel: [4, 0.37, 0.27], ooze: [0, 0, 0, 0], ooze2: [0, 0, 0],
   startSeg: 0, toSeg: { pos: [0, 0, 0], basis: IDENT }, door: () => 1, lamp: () => 1, flash: () => 0,
 });
@@ -204,6 +207,8 @@ export class MineBuffers {
     const { r, u: up, f } = fx.toSeg.basis;
     u[52] = this.titleHalf;
     u[53] = fx.pipeGlow;
+    u[54] = fx.crumble;
+    u[55] = fx.fire;
     // Rows of the rotation that takes camera space into the starting segment.
     u.set([r[0], up[0], f[0], fx.toSeg.pos[0], r[1], up[1], f[1], fx.toSeg.pos[1], r[2], up[2], f[2], fx.toSeg.pos[2]], 56);
     u.set(fx.vein, 68);

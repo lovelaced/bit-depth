@@ -2,8 +2,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 body { font: 16px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #cbb89c; }
-#screen { position: fixed; inset: 0; margin: auto; display: block; image-rendering: pixelated; }
+#screen { position: fixed; inset: 0; margin: auto; display: block; image-rendering: pixelated; visibility: hidden; }
+body.playing #screen { visibility: visible; }
 #boot { position: fixed; inset: 0; margin: auto; width: min(40rem, 88vw); height: fit-content; }
+#boot h1 svg { display: block; width: 100%; height: auto; }
 #boot h1 { margin: 0 0 2rem; font-size: clamp(2.2rem, 7vw, 4.4rem); line-height: 1; letter-spacing: -0.04em; color: #ff9a3c; font-weight: 700; }
 #boot p { margin: 0 0 .6rem; }
 #bar { height: 12px; background: #1c1410; margin: 0 0 1.6rem; }

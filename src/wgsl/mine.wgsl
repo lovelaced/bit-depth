@@ -164,6 +164,15 @@ fn shade(h: Hit) -> Shade {
       m.ramp2 = VEIN_A + u32(floor(hash11(floor(s / 23.0) + f32(wall)) * 3.0) + pl.y) % 3u;
     }
     if (kind == K_WALL && U.ooze.y + U.ooze.z + U.ooze.w > 0.0) { infectWall(&m, si, wall, s, w, h.s.t, width, p, n, v, foot / facing); }
+    if (U.title.z > 0.0 && kind == K_WALL && ((*S).flags & F_YARD) == 0u) { // fire behind the slabs that let go
+      let c = crumbleAt(wall, s, w, 8.0); let beat = 0.75 + 0.25 * sin(F.world * 9.0 + c.seed * 40.0);
+      let crack = smoothstep(0.16, 0.03, c.edge) * c.go;
+      let side = smoothstep(0.35, 0.75, abs(dot(n, tu))) * c.go;
+      let hole = smoothstep(-0.15, -0.6, c.offset);
+      let flame = smoothstep(0.42, 0.78, noise3(vec3f(along * 0.9, w * width * 0.9 + F.world * 1.4, F.world * 1.1)));
+      let burn = max(max(crack * step(0.45, c.seed), side * 0.8), hole * (0.10 + 0.6 * flame)) * U.title.w * beat;
+      if (burn > 0.05) { m.emit += burn * 1.15; m.ramp = SODIUM; m.mask = 0.0; }
+    }
     // Long creases where walls meet: the speed lines of the 2-color section.
     let c = min(w, 1.0 - w) * width; edgeAnchor = vec2f(along, w * width);
     o.line = select(0.0, 1.0, c < max(foot * 0.8, 0.03) && kind == K_WALL);
@@ -257,8 +266,27 @@ fn shade(h: Hit) -> Shade {
   o.ramp = select(m.ramp, m.ramp2, m.mask > 0.5);
   o.emit += m.emit * mix(0.35, 1.0, dyn[si].y) * 1.4;
   o.emit += dyn[si].z * m.albedo;
-  if (U.white > 0.0 && ((*S).flags & F_YARD) != 0u) { o.emit += U.white * 6.0; o.line = 1.0; }
+  if (U.white > 0.0 && ((*S).flags & F_YARD) != 0u && kind != K_DOOR) { o.emit += U.white * 6.0; o.n = vec3f(0.0, 0.0, 1.0); o.id = 0.5; o.line = 0.0; }
   if (noTex && !gfx) { o.emit *= 0.6; }
+  // At escape speed anything bright beside the ship would strobe, so light sources fade as we pass them.
+  if (U.title.w > 0.0 && ((*S).flags & F_YARD) == 0u) { o.emit *= mix(0.12, 1.0, smoothstep(5.0, 20.0, h.T)); }
+
+  if ((F.flags & 16u) != 0u && kind == K_WALL) { // 4 colors: flat grays, with the fire still burning
+    let id = (*S).mats[h.s.wall];
+    let v = poster(h.s.wall, s, h.s.w, 8.0, transpose(cam3()) * (h.M * geo), h.T, id <= 2u || id >= 15u, true);
+    o.l = Lit(0.0, 0.0, 255u); o.emit = max(ink(v * 0.94), o.emit * 3.6);
+  }
+  if (gfx) { // flat poster fills replace the lighting
+    var v = 0.0;
+    if (kind == K_WALL) {
+      var width = 8.0; let id = (*S).mats[h.s.wall];
+      v = poster(h.s.wall, s, h.s.w, width, transpose(cam3()) * (h.M * geo), h.T, id <= 2u || id >= 15u, false);
+    } else if (kind == K_FRAME) { v = 0.0; }
+    else if (kind == K_LAMP) { v = 1.0; }
+    else if (kind == K_GLASS || kind == K_PIPE) { v = select(0.0, 0.9, dot(h.M * geo, vec3f(0.0, 0.8, -0.6)) > 0.35); }
+    else if (kind == K_DOOR) { v = select(0.0, 1.0, m.emit > 1.2); }
+    if (((*S).flags & F_YARD) == 0u || kind == K_DOOR) { o.l = Lit(0.0, 0.0, 255u); o.emit = ink(v); }
+  }
 
   // Surface-anchored halftone for the 2-color section. The cell size follows distance in powers of two.
   if (gfx) {
@@ -272,6 +300,7 @@ fn shade(h: Hit) -> Shade {
 }
 
 var<private> g_px: vec2f;
+fn cam3() -> mat3x3f { return mat3x3f(F.camRight, F.camUp, F.camFwd); }
 
 struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u, @location(2) nrm: vec4f, @builtin(frag_depth) depth: f32 }
 @fragment fn fs(v: VO) -> FO {

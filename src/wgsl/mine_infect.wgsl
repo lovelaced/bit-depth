@@ -58,6 +58,12 @@ fn eyeShade(q0: vec2f, open: f32, k: f32, part: f32, gloss: ptr<function, f32>) 
   if (part < 0.5) { // socket: skin stretched to the frame
     let r = length(q); let c = fract(r * 1.6 + 0.12 * sin(atan2(q.y, q.x) * 9.0));
     m.albedo = 0.12 + 0.34 * c * c; if (c < 0.14) { m.albedo = 0.03; }
+    let x = (r - open * 3.75) / 0.85;
+    if (open > 0.5 && x < 1.0) { // wide open, the iris is a bright ring stretched around the hole
+      let f = (atan2(q.y, q.x) / TAU + 0.5) * 72.0; let h = hash11(floor(f) + 3.0);
+      let tone = select(0.40 + 0.5 * h, 0.12, fract(f) < 0.16 || x > 0.86) * smoothstep(0.5, 0.8, open);
+      m = Mat(tone, u32(U.eye.z), u32(U.eye.z), 0.0, tone * 0.55, 1.0, vec2f(0.0), m.texel);
+    }
     return m;
   }
   (*gloss) = 1.0;

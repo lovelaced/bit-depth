@@ -12,6 +12,7 @@ import type { Ctx } from '../context.ts';
 import { clamp, hash, mix, smooth, sub, xformInv } from '../util.ts';
 import type { V3 } from '../util.ts';
 import { Integral } from '../../engine/math.ts';
+import { SETTLED } from './looks.ts';
 import { onWall, sAt } from './place.ts';
 
 // ---- Bar 32 -------------------------------------------------------------------------------------------
@@ -90,7 +91,7 @@ export function infect(s: FrameState, fx: MineFx, t: number): void {
   const bar = t / BAR;
   if (bar < 40) return;
   const L = s.post;
-  const settle = 1 - smooth(63, 63.9, bar); // the walls remember their shape just before the next world
+  const settle = 1 - smooth(63, SETTLED, bar); // the walls remember their shape just before the next world
   fx.melt = (0.55 * smooth(40, 41.5, bar) + 0.45 * smooth(43, 45, bar) - 0.3 * smooth(47.5, 48.5, bar)) * (1 - smooth(56, 57, bar));
   const river = smooth(43.6, 44.4, bar) * (1 - smooth(47.3, 48, bar)) + 2.4 * smooth(54.8, 56.4, bar) * (1 - smooth(57, 57.2, bar));
   const marble = smooth(55.1, 56.6, bar) * (bar < 60.6 ? 1 : 0);
@@ -100,8 +101,8 @@ export function infect(s: FrameState, fx: MineFx, t: number): void {
   fx.ooze2[0] = t * 0.16;
   fx.ooze2[1] = 0.1 * smooth(59.5, 61, bar);
   // Trails: late, and only where the liquid is.
-  const smear = smooth(58, 60, bar) * (1 - smooth(63.4, 63.95, bar));
+  const smear = smooth(58, 60, bar) * (1 - smooth(63.4, SETTLED, bar));
   L.streak = 1;
-  L.persist = (0.45 * smooth(56, 57, bar) + 0.45 * smear) * (1 - smooth(63.4, 63.95, bar));
+  L.persist = (0.45 * smooth(56, 57, bar) + 0.45 * smear) * (1 - smooth(63.4, SETTLED, bar));
   L.zoom = 1 + 0.018 * smooth(56, 57, bar) + 0.012 * smear;
 }

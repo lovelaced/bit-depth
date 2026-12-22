@@ -25,11 +25,6 @@ fn faceRelief(q0: vec2f) -> f32 {
   h -= (0.12 + 0.5 * A.wall.w) * (1.0 - smoothstep(0.75, 1.02, m));
   return h * smoothstep(-0.02, 0.1, oval);
 }
-const FACES = 14u;
-fn faceDirN(i: u32) -> vec3f { // spread evenly, none on the flight axis
-  let k = f32(i) + 0.5; let y = 1.0 - 2.0 * k / f32(FACES); let a = k * 2.399963; let s = sqrt(1.0 - y * y);
-  return vec3f(cos(a) * s, y * 0.92, sin(a) * s);
-}
 struct FaceHit { q: vec2f, h: f32, i: u32 }
 fn wallFace(w: vec3f) -> FaceHit {
   var best = -2.0; var bi = 0u;
@@ -61,11 +56,20 @@ fn wallDist(p0: vec3f) -> f32 {
     let k = cellKind(c.id);
     if (k >= 4u && k != 7u) { let q = abs(c.st - 0.5); h -= (1.0 - liq) * 0.7 * step(max(q.x, q.y * 2.4), 0.40); }
   }
-  if (liq > 0.01) { h -= liq * (liquidWave(w) + 1.0); }
-  if (A.wall.z > 0.01) { h -= A.wall.z * wallFace(w).h; }
+  var calm = 0.0;
+  if (A.wall.z > 0.01) { let f = wallFace(w); h -= A.wall.z * f.h; calm = A.wall.z * smoothstep(0.0, 2.5, f.h); }
+  if (liq > 0.01) { h -= liq * (liquidWave(w) + 1.0) * (1.0 - 0.9 * calm); } // the liquid goes still where a face comes up
   // The tunnel out.
-  if (w.z > 0.98) { let q = abs(p.xy) - vec2f(4.0, 3.5); let hole = max(q.x, q.y); if (hole < 0.0) { h = 170.0; } else if (hole < 1.3) { h -= 1.4; } }
-  return (h - r) * 0.86;
+  var room = (h - r) * 0.86;
+  if (p.z > 0.0) {
+    let q = abs(p.xy) - vec2f(4.0, 3.5); let hole = max(q.x, q.y);
+    if (p.z > 80.0) { room = min(room, max(max(95.6 - p.z, hole - 1.3), -hole)); } // a square collar around the mouth
+    if (p.z > 60.0) { // the room and the tunnel are one open space
+      let rib = select(0.0, 0.35, fract((p.z - 99.0) / 6.0) < 0.16 && p.z > 100.0);
+      room = max(room, min(-hole - rib, 300.0 - p.z) * 0.9);
+    }
+  }
+  return room;
 }
 fn wallNormal(p: vec3f, e: f32) -> vec3f {
   let k = vec2f(1.0, -1.0);
@@ -175,12 +179,13 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     if (d < 0.03 + t * 0.0006) { hitWall = true; break; }
     t += max(d, 0.04); if (t > 420.0) { break; }
   }
+  hitWall = hitWall || t < 420.0; // out of steps while grazing a fold: call it the wall
   let view = -rd;
   if (hitWall) {
     h.t = t; let n = wallNormal(p, 0.12 + t * 0.001); h.n = n;
     let q = foldSpace(p); let r = length(q); let w = q / r; let c = cubeUV(w);
     h.id = (f32(c.id % 200u) + 5.0) / 255.0;
-    let inTunnel = w.z > 0.98 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 0.0;
+    let inTunnel = q.z > 97.5 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 0.25 && r > 98.0;
     var tx: Texel; var gloss = 0.15;
     var ti = vec2u(clamp(c.st * 64.0, vec2f(0.0), vec2f(63.0)));
     let liq = A.look.w;
@@ -203,7 +208,7 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     }
     if (A.wall.z > 0.0) {
       let fh = wallFace(w); let m = smoothstep(0.5, 3.0, fh.h) * A.wall.z;
-      if (m > 0.4) { tx.albedo = mix(tx.albedo, 0.62, 0.7); tx.emit = 0.0; gloss = 0.5; h.id = (210.0 + f32(fh.i)) / 255.0;
+      if (m > 0.4) { tx.albedo = mix(tx.albedo, 0.62, 0.92); tx.emit = 0.0; gloss = 0.5; h.id = (210.0 + f32(fh.i)) / 255.0;
         let e = length((vec2f(abs(fh.q.x), fh.q.y) - vec2f(0.43, 0.3)) / vec2f(0.29, 0.17));
         let mo = length((fh.q - vec2f(0.0, -0.66)) / vec2f(0.44, A.wall.w * 0.26 + 0.03));
         if (mo < 0.85 && A.wall.w > 0.1) { tx.ramp = ACID; tx.emit = 0.9 * A.wall.w * (1.0 - mo); tx.albedo = 0.1; }
@@ -220,9 +225,18 @@ struct FOut { @builtin(frag_depth) depth: f32, @location(0) lum: vec4f, @locatio
     }
     // Bright haze behind the Keeper.
     let back = pow(max(w.z, 0.0), 2.0) * A.misc.w; litAdd(&l, back * tx.albedo * 0.10, COLD, 0.6);
-    if (inTunnel) { l.lum = 0.02; tx.emit = 0.0; let z = q.z - 99.0; if (fract(z / 12.0) < 0.12) { tx.emit = 0.5 * A.tune.w; tx.ramp = SODIUM; } h.id = 0.9; }
-    else if (w.z > 0.98 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 1.3) { let s = fract((q.x + q.y) * 0.5) < 0.5; tx.ramp = select(HAZARD, SLATE, s); l.lum = max(l.lum, 0.0) * select(1.0, 0.3, s) + 0.05; h.id = 0.88; }
-    if ((F.flags & STRIP_LIGHT) != 0u) { l = Lit(tx.albedo * 0.22, 0.0, 255u); tx.emit *= 0.4; }
+    if (inTunnel) { // steel sleeve: ribs every 6 m, a lamp strip on the ceiling of every other bay
+      let z = q.z - 99.0; let bay = floor(z / 6.0); let side = abs(q.x) - 4.0 > abs(q.y) - 3.5; let a = select(q.x, q.y, side);
+      let g = floor(vec2f(z, a) * 3.2); let seam = fract(z / 3.0) < 0.10 || abs(fract(a / 2.0 + 0.5) - 0.5) < 0.05;
+      let rib = fract(z / 6.0) < 0.16; tx = Texel(select(0.42, 0.14, seam) * (0.8 + 0.4 * hash21(g + bay)), select(STEEL, HAZARD, rib && fract((z + a) * 0.9) < 0.5), 0.0, 0u);
+      let zl = (floor(bay / 2.0) * 2.0 + 0.58) * 6.0; let dl = length(vec3f(q.x, q.y - 3.3, z - zl));
+      l = Lit(tx.albedo * (0.05 + 2.6 / (2.0 + dl * dl) * A.tune.w), 0.0, 255u);
+      litAdd(&l, tx.albedo * 5.0 / (6.0 + 0.12 * h.t * h.t) , WHITE, 0.0);
+      if (!side && q.y > 0.0 && abs(q.x) < 1.0 && abs(z - zl) < 1.5) { tx.emit = 1.3 * A.tune.w; tx.ramp = SODIUM; }
+      h.id = (220.0 + fract(bay * 0.5) * 8.0 + select(0.0, 2.0, side)) / 255.0;
+    }
+    else if (q.z > 60.0 && max(abs(q.x) - 4.0, abs(q.y) - 3.5) < 1.3) { let s = fract((q.x + q.y) * 0.5) < 0.5; tx.ramp = select(HAZARD, SLATE, s); l.lum = max(l.lum, 0.0) * select(1.0, 0.3, s) + 0.05; h.id = 0.88; }
+    if ((F.flags & STRIP_LIGHT) != 0u) { l = Lit(tx.albedo * 0.07, 0.0, 255u); tx.emit *= 0.4; }
     h.lum = l.lum + tx.emit; h.glow = tx.emit; h.ramp = tx.ramp; h.tint = l.tintRamp & 15u; h.w = litWeight(l) * mix(0.85, 0.42, A.boomK.w); // rock stays rock, tinted by a scatter of lit texels
     if ((F.flags & STRIP_SURF) != 0u) { h.lum = 0.0; h.glow = 0.0; }
   }

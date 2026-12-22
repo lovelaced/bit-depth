@@ -12,7 +12,8 @@ export function veins(ctx: Ctx, fx: MineFx, now: Flight, t: number): void {
   const bar = t / BAR;
   if (bar < 40) fx.pulses.length = 0;
   // Bar 32 holds its breath: the pipes stop with everything else.
-  fx.flow = 2.2 * (t - Math.min(Math.max(t - 32 * BAR, 0), BAR));
+  // Afterwards they quietly make up the distance, so later scenes find them where flyIn() puts them.
+  fx.flow = 2.2 * (t - Math.min(Math.max(t - 32 * BAR, 0), BAR) * (1 - smooth(34, 39, bar)));
   if (bar < 24) {
     fx.vein = [mix(3, 2, smooth(18, 23, bar)), mix(0.1, 0.2, smooth(16, 23, bar)), 0.62 * smooth(14.5, 23.5, bar)];
     fx.pipeGlow = 0.55 * smooth(15, 23, bar);

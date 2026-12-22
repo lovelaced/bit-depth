@@ -35,6 +35,9 @@ export function buildBlock(): MeshData {
   return b.build();
 }
 
+/** Block size that fits a number inside the tunnel. */
+export const gateSize = (text: string): number => [0.9, 0.58, 0.385][text.length - 1];
+
 /**
  * Blocks for a gate at `gate` (its portal frame in camera space coordinates). `near` is the
  * distance from ship to gate in meters: in the last few meters the blocks swing out of the way.

@@ -14,7 +14,7 @@ struct Exit {
   sunUV: vec2f, pull: f32, chord: f32,
   shipMoon: vec4f,                 // moonlet surface normal
   moonC: vec4f,                    // crater center, local m
-  key: vec4f, spare1: vec4f,       // key: light direction for local objects
+  key: vec4f, spare1: vec4f,       // key: light direction for local objects, lead note level
   seen: vec3f, pad: f32,           // toward the visible sun disc
 }
 @group(0) @binding(0) var<uniform> X: Exit;

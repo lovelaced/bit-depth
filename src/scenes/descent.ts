@@ -21,7 +21,7 @@ export async function createDescent(ctx: Ctx): Promise<Scene> {
       swayHeadlight(ctx, s, flight, t);
       fx.ooze2[2] = doorGlow(t);
       // The mouth stays shut until bar 4, then the whole iris swings away.
-      fx.exitAperture = 6.4 * smooth(4, 4.42, bar);
+      fx.exitAperture = bar < 60 ? 6.4 * smooth(4, 4.42, bar) : 0;
       if (bar < 35) breathe(ctx, s, fx, flight, bar);
       if (bar >= 39.5) look(s.palette.a, t, ctx.calm);
       watch(ctx, fx, t);

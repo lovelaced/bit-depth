@@ -159,3 +159,29 @@ fn foldSpace(p0: vec3f) -> vec3f {
   for (var i = 0; i < 3; i++) { let d = dot(p, A.fold[i].xyz) - A.fold[i].w; if (d > 0.0) { p -= 2.0 * d * A.fold[i].xyz; } }
   return p;
 }
+
+// Where the Keeper's face comes up through the rock. The first few sit where the camera looks.
+const FACES = 12u;
+fn faceDirN(i: u32) -> vec3f {
+  let f = array<vec3f, 12>(
+    vec3f(0.02, -0.30, -0.95), vec3f(0.68, -0.26, -0.68), vec3f(-0.68, -0.22, -0.70), vec3f(0.02, -0.88, -0.48),
+    vec3f(0.42, 0.46, -0.78), vec3f(-0.44, 0.48, -0.76), vec3f(0.97, -0.20, 0.14), vec3f(-0.95, -0.28, 0.10),
+    vec3f(0.55, 0.72, 0.42), vec3f(-0.52, 0.74, 0.42), vec3f(0.62, -0.62, 0.48), vec3f(-0.60, -0.66, 0.45));
+  return normalize(f[i]);
+}
+
+// ---- Portal: the hole `pa` in this wall looks out of `pb` across the room ----
+fn holeHit(ro: vec3f, rd: vec3f) -> f32 { // distance to the open hole along a ray, or -1
+  if (A.paF.w < 0.5) { return -1.0; }
+  let den = dot(rd, A.paF.xyz); if (den <= 0.0) { return -1.0; }
+  let q = dot(A.pa.xyz - ro, A.paF.xyz) / den; if (q <= 0.0) { return -1.0; }
+  return select(-1.0, q, distance(ro + rd * q, A.pa.xyz) < A.pa.w);
+}
+fn farDir(v: vec3f) -> vec3f { // a direction seen in the hole, as it is in the room beyond
+  return A.pbR.xyz * dot(v, A.paR.xyz) + cross(A.pbF.xyz, A.pbR.xyz) * dot(v, cross(A.paF.xyz, A.paR.xyz)) + A.pbF.xyz * dot(v, A.paF.xyz);
+}
+fn farPoint(p: vec3f) -> vec3f { return A.pb.xyz + farDir(p - A.pa.xyz); }
+fn nearPoint(p: vec3f) -> vec3f { // the other way: where something beyond appears from here
+  let v = p - A.pb.xyz;
+  return A.pa.xyz + A.paR.xyz * dot(v, A.pbR.xyz) + cross(A.paF.xyz, A.paR.xyz) * dot(v, cross(A.pbF.xyz, A.pbR.xyz)) + A.paF.xyz * dot(v, A.pbF.xyz);
+}

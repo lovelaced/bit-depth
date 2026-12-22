@@ -31,6 +31,9 @@ export type OutputMode = 'indexed' | 'raw-index' | 'exit' | 'exit-in-glass';
 const BLOOM_LEVELS = 5;
 const POST_FLOATS = 28 + 64;
 
+/** Raw view of a packed index: high four bits in red, low four in green and blue. */
+const HALVES = Float32Array.from({ length: 1024 }, (_, i) => [(i >> 6) / 15, ((i >> 2) & 15) / 15, ((i >> 2) & 15) / 15, 1][i & 3]);
+
 export class IndexedRenderer {
   readonly size: InternalSize;
   readonly index: GPUTexture; // rg8uint: palette index, flags. After feedback.
@@ -230,7 +233,7 @@ export class IndexedRenderer {
       s.lineLum, s.lineOnly, s.duotone, s.pack, s.persist, s.zoom, s.twist, s.mosh,
       s.drift[0], s.drift[1], s.melt, s.altAll,
       s.waveCenter[0], s.waveCenter[1], s.waveCenter[2], s.waveRadius,
-      s.waveWidth, fresh ? 1 : 0, 0, s.streak,
+      s.waveWidth, fresh ? 1 : 0, s.streak, s.flood,
     ]);
     for (let r = 0; r < 16; r++) {
       p[28 + r * 4] = f.palette.a[(r * 16 + 9) * 3 + 1];
@@ -271,8 +274,8 @@ export class IndexedRenderer {
       for (const l of ls) l.draw?.(pass, f);
       pass.end();
     };
-    if (worldB) geometry(this.lumB, this.idxB, worldB, false);
-    geometry(this.lum[0], this.idx[0], layers, true);
+    if (worldB) geometry(this.lumB, this.idxB, worldB, true);
+    geometry(this.lum[0], this.idx[0], layers, !worldB);
 
     const vol = layers.find((l) => l.volume);
     let k: 0 | 1 = 0;
@@ -366,6 +369,10 @@ export class IndexedRenderer {
     const tanX = Math.tan(f.cam.fovX / 2);
     L[20] = tanX;
     L[21] = (tanX * outH) / outW;
+    if (mode === 'raw-index' && f.post.pack > 0) { // two pictures in one byte: show its halves as two colors
+      L[3] = 0;
+      this.gpu.queue.writeBuffer(this.palBuf, 0, HALVES);
+    }
     this.gpu.queue.writeBuffer(this.lookBuf, 0, L);
     const pass = enc.beginRenderPass({ label: 'lookup', colorAttachments: [{ view: out, loadOp: 'clear', storeOp: 'store' }] });
     pass.setPipeline(this.lookupPipes.get(format)!);

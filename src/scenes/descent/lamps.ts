@@ -6,8 +6,9 @@ import type { Flight } from '../../world/flight.ts';
 import { relate, flightAt } from '../../world/flight.ts';
 import type { MineFx } from '../../world/minelayer.ts';
 import type { Ctx } from '../context.ts';
-import { clamp, hash, mix, mulB, noise1, smooth, ypr } from '../util.ts';
+import { clamp, hash, mix, mixB, mulB, noise1, smooth, ypr } from '../util.ts';
 import { flickering } from './dressing.ts';
+import { SETTLED } from './looks.ts';
 
 /** Light, dark, light: working lamps in the order we meet them. Dead ones keep a faint filament. */
 const RHYTHM = [1, 0.8, 0.08, 1.25, 2.1, 0.12, 2.0, 1.7, 0.08, 1.3, 0.1, 1.9, 0.3, 1.8, 0.9, 0.2, 1.5, 0.08];
@@ -70,13 +71,14 @@ export function doorGlow(t: number): number {
 export function swayHeadlight(ctx: Ctx, s: FrameState, now: Flight, t: number): void {
   const late = relate(ctx.world, flightAt(ctx.world, Math.max(0, t - 0.2) / BAR, ctx.calm), now);
   const k = ctx.calm ? 0.4 : 1;
-  s.shipBasis = mulB(late.basis, ypr(0.075 * k * noise1(t * 0.55, 201), 0.05 * k * noise1(t * 0.7, 202) + 0.03));
+  const sway = mulB(late.basis, ypr(0.075 * k * noise1(t * 0.55, 201), 0.05 * k * noise1(t * 0.7, 202) + 0.03));
+  s.shipBasis = mixB(sway, s.shipBasis, smooth(62.5, SETTLED, t / BAR)); // steady again for the next scene
 }
 
 /** The cockpit stays darker than the mine, so the eye goes out through the glass. */
 export function dimCockpit(s: FrameState, bar: number): void {
   const from = s.lights.length;
   s.mineLamps?.();
-  const k = mix(0.42, 0.55, smooth(39.5, 41, bar));
+  const k = mix(mix(0.42, 0.55, smooth(39.5, 41, bar)), 1, smooth(62.5, SETTLED, bar)); // flyIn's own level at the end
   for (let i = from; i < s.lights.length; i++) s.lights[i].lum *= k;
 }
