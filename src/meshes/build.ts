@@ -31,6 +31,7 @@ export const MAT = {
   CRACK: 226,
   CABLE: 227,
   SPARK: 228,
+  KEYSLOT: 229,
 } as const;
 
 /** How a face reacts to instance damage 0..1. Pass the result as Attr.damage. */

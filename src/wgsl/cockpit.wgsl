@@ -5,13 +5,13 @@
 struct Cockpit {
   m0: vec4f, m1: vec4f, m2: vec4f,
   damage: f32, digits: f32, glass: f32, power: f32,
-  alarm: f32, p0: f32, p1: f32, p2: f32,
+  alarm: f32, keys: f32, keyFlash: f32, p2: f32,
 }
 @group(1) @binding(0) var<uniform> C: Cockpit;
 @group(1) @binding(1) var display: texture_2d<f32>;
 
 const PANEL = 220u; const SWITCHES = 221u; const GAUGE = 222u; const DIGITS = 223u; const MAPGLASS = 224u;
-const LAMP = 225u; const CRACK = 226u; const CABLE = 227u; const SPARK = 228u;
+const LAMP = 225u; const CRACK = 226u; const CABLE = 227u; const SPARK = 228u; const KEYSLOT = 229u;
 
 struct VO {
   @builtin(position) pos: vec4f,
@@ -137,6 +137,16 @@ fn digitBit(d: u32, c: vec2i) -> f32 {
       ramp = u32(round(t.g * 15.0)); flags |= FLAG_GLASS | FLAG_NOEDGE;
       // No lighting on the pane, so flying into it is seamless.
       return GOut(vec4f(t.r * C.glass, t.r * C.glass * 0.25, 0.0, d), vec4u(ramp, 0u, flags | FLAG_NOBLOOM, 0u), vec4f(octEncode(n), 0.5, 0.0));
+    }
+    case KEYSLOT: { // a small key drawn on 15 x 9 pixels: faint until we hold it
+      let q = floor(v.uv * vec2f(15.0, 9.0)); let i = part - 64u; let held = (u32(C.keys + 0.5) >> i) & 1u;
+      let r = abs(q - vec2f(3.0, 4.0)); let bow = (max(r.x, r.y) == 2.0 && (r.x + r.y) < 4.0) || (r.x == 1.0 && r.y == 1.0);
+      let blade = q.y == 4.0 && q.x >= 5.0 && q.x <= 12.0;
+      let teeth = (q.x == 9.0 && q.y == 5.0) || ((q.x == 11.0 || q.x == 12.0) && (q.y == 5.0 || q.y == 6.0));
+      let glyph = bow || blade || teeth;
+      let newest = held == 1u && (u32(C.keys + 0.5) >> (i + 1u)) == 0u;
+      let fl = select(0.0, C.keyFlash, newest);
+      e = select(select(0.04, 0.17, glyph), select(0.42, 0.95, glyph), held == 1u) * baseE * C.power + fl * select(2.6, 1.2, glyph);
     }
     case LAMP: {
       let r = f32(part % 7u); let al = step(0.5, fract(F.beat * 0.5 + r * 0.13));

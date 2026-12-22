@@ -1,4 +1,4 @@
-// ?mode=ship | damage | tiny | cockpit | glass | missile | debris | furniture | drill
+// ?mode=ship | damage | tiny | cockpit | glass | missile | debris | furniture | drill | pickups
 import { indexedLab } from './kit.ts';
 import { baseState } from '../src/engine/state.ts';
 import { lookAt, ypr } from '../src/engine/math.ts';
@@ -12,6 +12,7 @@ import { buildPlume, buildShip } from '../src/meshes/ship.ts';
 import { buildFlame, buildMissile } from '../src/meshes/missile.ts';
 import { CockpitLayer, defaultCockpitView, glassFillPose } from '../src/meshes/cockpit.ts';
 import { DEBRIS_NAMES, FURNITURE_NAMES, PROPS } from '../src/meshes/props.ts';
+import { addPickups, pickupInstances } from '../src/meshes/pickups.ts';
 import { mix, mixB } from '../src/engine/math.ts';
 
 const q = new URLSearchParams(location.search);
@@ -34,6 +35,7 @@ indexedLab(async (gpu) => {
   m.add('wall', wall, 1).add('ship', buildShip(), 4).add('plume', buildPlume(), 8);
   m.add('missile', buildMissile(), 8).add('flame', buildFlame(), 8);
   for (const [k, v] of Object.entries(PROPS)) m.add(k, v.build(), 4);
+  addPickups(m, 12);
   await m.build();
   // A stand-in map picture: border, crosshair, a few rooms and one bright pixel.
   const W = 960, H = 540;
@@ -103,10 +105,25 @@ indexedLab(async (gpu) => {
         m.set('wall', [{ pos: [0, 0, 0], id: 9 }]);
         orbit(s, [0, 2.4, 0.6], 12, A.az, Math.max(A.el, 4));
       }
+      if (mode === 'pickups') { // real time, for motion sheets. ?wild=0..1, ?far=1 puts each at about 60 px
+        const wild = Number(q.get('wild') ?? 0);
+        const out: { mesh: string; inst: Parameters<typeof m.push>[1] }[] = [];
+        const gap = q.has('far') ? 6 : 1.75;
+        for (let k = 0; k < 6; k++) pickupInstances([((k % 3) - 1) * gap, 3.4 + (k < 3 ? 0.45 : -0.45) * gap, 0], ypr(0, 0), k, t, k + 11, wild, out);
+        for (const o of out) m.push(o.mesh, o.inst);
+        s.lights = [
+          { pos: [-4, 7, -5], range: 30, lum: 8, ramp: RAMP.SODIUM },
+          { pos: [4, 4, -7], range: 30, lum: 7, ramp: RAMP.WHITE },
+        ];
+        s.palette.a.set(PALETTES[wild > 0.5 ? 'acid' : 'mine']);
+        orbit(s, [0, 3.4, 0], q.has('far') ? 14 : 5.2, 180, 2, 60);
+      }
       if (mode === 'cockpit' || mode === 'glass') {
         cockpit.visible = true;
         const v = (cockpit.view = defaultCockpitView());
         v.damage = mode === 'cockpit' ? [0, 0, 0, 0, 0.35, 0.5, 0.7, 0.95][i % 8] : 0;
+        v.keys = [0, 1, 3, 7, 7, 7, 7, 7][i % 8];
+        v.keyFlash = i === 2 ? 1 : 0;
         v.digits = [-1, -1, 256, 128, 64, 16, 4, 2][i % 8];
         s.palette.a.set(PALETTES[(['mine', 'mine', 'acid', 'mine', 'mine', 'wrong', 'mine', 'meat'] as const)[i % 8]]);
         // A stub tunnel: a wall ahead and lamps sweeping past.

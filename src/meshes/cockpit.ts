@@ -174,6 +174,17 @@ export function buildCockpit(): MeshData {
     b.cyl(q(s * (W + 0.028), -H * 0.5, 0), q(s * (W + 0.028), -H * 0.5, -0.026), 0.012, 0.01, 8, on(dark, { albedo: 0.3, part: 35 }));
     lamp(q(s * (W + 0.028), 0, -0.012), 0.006, s < 0 ? RAMP.PHOSPHOR : RAMP.SODIUM, 1.3, 36 + s, s < 0 ? D.lamps : 0);
   }
+  // Access key slots on a hood above the display: blue, yellow, red.
+  const slab = (x: number, y0: number, y1: number, z0: number, z1: number, at: Attr) =>
+    b.skin([[q(-x, y0, z1), q(x, y0, z1), q(x - 0.006, y1, z1), q(-x + 0.006, y1, z1)], [q(-x, y0, z0), q(x, y0, z0), q(x - 0.004, y1 - 0.003, z0), q(-x + 0.004, y1 - 0.003, z0)]], at);
+  slab(0.062, H + 0.018, H + 0.062, -0.02, 0.05, on(lite, { albedo: 0.62, part: 62 }));
+  [RAMP.COLD, RAMP.HAZARD, RAMP.TRIM].forEach((ramp, i) => {
+    const x = (i - 1) * 0.0375, y = H + 0.0445, z = -0.0215;
+    const c = (dx: number, dy: number, dz: number): V3 => q(x + dx, y + dy, z + dz);
+    b.poly([c(-0.0168, -0.0112, 0), c(0.0168, -0.0112, 0), c(0.0168, 0.0112, 0), c(-0.0168, 0.0112, 0)], on(dark, { albedo: 0.1, part: 63 }), q(0, 0, 1));
+    b.poly([c(-0.0155, -0.0099, -0.0012), c(0.0155, -0.0099, -0.0012), c(0.0155, 0.0099, -0.0012), c(-0.0155, 0.0099, -0.0012)],
+      { ramp, mat: MAT.KEYSLOT, albedo: 0.12, gloss: 1, emit: 2, part: 64 + i }, q(0, 0, 1), [[0, 1], [1, 1], [1, 0], [0, 0]]);
+  });
   // Below the display
   panel([q(-W - 0.03, -H - 0.03, 0.01), q(W + 0.03, -H - 0.03, 0.01), [0.15, -0.8, 0.42], [-0.15, -0.8, 0.42]], on(gray, { albedo: 0.34 }));
   panel([q(-0.09, -H - 0.034, -0.012), q(0.09, -H - 0.034, -0.012), q(0.09, -H - 0.05, -0.004), q(-0.09, -H - 0.05, -0.004)], warn);
@@ -241,9 +252,13 @@ export interface CockpitView {
   power: number;
   /** Lamps blink in alarm, 0..1. */
   alarm: number;
+  /** Access keys held: 1 blue, 2 yellow, 4 red. */
+  keys: number;
+  /** 0..1 at the moment of collection. Flares the newest key held. */
+  keyFlash: number;
 }
 export const defaultCockpitView = (): CockpitView => ({
-  pos: [0, 0, 0], basis: ypr(0, 0), damage: 0, digits: -1, glass: 1, power: 1, alarm: 0,
+  pos: [0, 0, 0], basis: ypr(0, 0), damage: 0, digits: -1, glass: 1, power: 1, alarm: 0, keys: 0, keyFlash: 0,
 });
 
 /** Draws the cockpit. `display` is a 960x540 rgba8unorm texture: r = brightness, g = ramp / 15. */
@@ -308,6 +323,8 @@ export class CockpitLayer implements Layer {
     u[14] = v.glass;
     u[15] = v.power;
     u[16] = v.alarm;
+    u[17] = v.keys;
+    u[18] = v.keyFlash;
     this.gpu.queue.writeBuffer(this.ub, 0, u);
   }
 
