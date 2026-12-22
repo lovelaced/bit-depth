@@ -230,7 +230,7 @@ export class IndexedRenderer {
       s.lineLum, s.lineOnly, s.duotone, s.pack, s.persist, s.zoom, s.twist, s.mosh,
       s.drift[0], s.drift[1], s.melt, s.altAll,
       s.waveCenter[0], s.waveCenter[1], s.waveCenter[2], s.waveRadius,
-      s.waveWidth, fresh ? 1 : 0, 0, 0,
+      s.waveWidth, fresh ? 1 : 0, 0, s.streak,
     ]);
     for (let r = 0; r < 16; r++) {
       p[28 + r * 4] = f.palette.a[(r * 16 + 9) * 3 + 1];

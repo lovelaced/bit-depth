@@ -101,6 +101,7 @@ export function infect(s: FrameState, fx: MineFx, t: number): void {
   fx.ooze2[1] = 0.1 * smooth(59.5, 61, bar);
   // Trails: late, and only where the liquid is.
   const smear = smooth(58, 60, bar) * (1 - smooth(63.4, 63.95, bar));
-  L.persist = (0.30 * smooth(56, 57, bar) + 0.24 * smear) * (1 - smooth(63.4, 63.95, bar));
-  L.zoom = 1 + 0.012 * smooth(56, 57, bar) + 0.014 * smear;
+  L.streak = 1;
+  L.persist = (0.45 * smooth(56, 57, bar) + 0.45 * smear) * (1 - smooth(63.4, 63.95, bar));
+  L.zoom = 1 + 0.018 * smooth(56, 57, bar) + 0.012 * smear;
 }

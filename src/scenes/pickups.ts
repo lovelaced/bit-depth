@@ -52,7 +52,9 @@ export function placePickups(ctx: Ctx, s: FrameState, now: Flight, t: number): v
       pickupInstances(q, pose.basis, p.kind, t + c * 0.11, (p.seed + c * 0.31) % 1, p.wild, out);
       for (let j = k; j < out.length; j++) grow(out[j].inst, 0.5);
     }
-    for (let j = from; j < out.length; j++) grow(out[j].inst, p.kind <= PICKUP.KEY_RED ? 1.55 : 1.25);
+    // Wild ones collapse into the ship at the last moment. At this speed they would otherwise fill the frame with light.
+    const size = p.kind <= PICKUP.KEY_RED ? 1.55 : 1.25 * (p.wild > 0 ? smooth(0, 0.2, ahead) + 0.02 : 1);
+    for (let j = from; j < out.length; j++) grow(out[j].inst, size);
     const ramp = p.kind <= PICKUP.KEY_RED ? KEY_RAMP[p.kind] : [RAMP.PHOSPHOR, RAMP.COLD, RAMP.SODIUM][p.kind - 3];
     s.lights.push({ pos: at, range: 12, lum: 2.4 * smooth(2.6, 2.2, ahead), ramp });
   }

@@ -8,7 +8,7 @@ struct Post {
   persist: f32, zoom: f32, twist: f32, mosh: f32,
   drift: vec2f, melt: f32, altAll: f32,
   waveCenter: vec3f, waveRadius: f32,
-  waveWidth: f32, fresh: f32, hist: f32, pad1: f32, // fresh = 1: history is empty
+  waveWidth: f32, fresh: f32, hist: f32, streak: f32, // fresh = 1: history is empty
   rampHue: array<vec4f, 16>, // OKLab a, b of each ramp's middle shade
 }
 @group(1) @binding(0) var<uniform> P: Post;
@@ -172,6 +172,15 @@ struct Quant { @location(0) index: vec2u }
   if (any(iq < vec2i(0)) || any(iq >= vec2i(F.res))) { return Quant(cur); }
   let h = textureLoad(historyTex, iq, 0).rg;
   if ((h.g & 4u) != 0u) { return Quant(cur); }
+  if (P.streak > 0.5) { // comet tails: whole rays keep what was brighter, and it fades one shade at a time
+    let d = length(c); let ray = floor((atan2(c.y, c.x) / TAU + 0.5) * 420.0); let r1 = hash11(ray + 3.0);
+    let old = f32(h.r & 15u); let now = f32(cur.r & 15u);
+    if (r1 < P.persist * smoothstep(30.0, 110.0, d) && old > now + 1.0) {
+      var o = h; if (hash11(ray + f32(F.tick % 64u) * 7.3) < 0.62) { o.r -= 1u; }
+      return Quant(o);
+    }
+    return Quant(cur);
+  }
   // Brighter history wins more often, so trails read as light rather than as mud.
   let hs = f32(h.r & 15u) / 15.0; let cs = f32(cur.r & 15u) / 15.0;
   var keep = P.persist * (0.55 + 0.45 * smoothstep(-0.2, 0.35, hs - cs));

@@ -141,21 +141,26 @@ fn marble(m: ptr<function, Mat>, q: Wrap, amount: f32) {
   (*m) = Mat(tone, r, r, 0.0, select(0.0, tone * 0.34, hot), 1.0, vec2f(0.0), (*m).texel);
 }
 
-/** Liquid metal that still reflects the corridor it used to be: one bounce into the segment's own box and textures. */
+/** Liquid metal. One bounce into a clean version of the corridor: dark floor, bright strip lights, the color pipe. */
 fn chrome(m: ptr<function, Mat>, si: u32, p: vec3f, t: f32, n: vec3f, v: vec3f, amount: f32, q: Wrap) {
   if (noise3(vec3f(cos(q.a) * 2.0, sin(q.a) * 2.0, q.s * 0.35)) > amount * 1.2) { return; }
   let S = &segs[si]; let r = reflect(-v, n); let c = p - (*S).xp * t;
   let hw = ((*S).e01.z - (*S).e01.x) * 0.5; let hh = ((*S).e23.y - (*S).e01.y) * 0.5;
-  let tx = (hw - c.x * sign(r.x)) / max(abs(r.x), 1e-3); let ty = (hh - c.y * sign(r.y)) / max(abs(r.y), 1e-3);
-  let d = min(min(max(tx, 0.0), max(ty, 0.0)), 40.0); let h = c + r * d;
-  var wall = select(select(3u, 1u, r.x > 0.0), select(0u, 2u, r.y > 0.0), ty < tx);
-  let uv = vec2f(q.s + r.z * d, select(hh - h.y, h.x + hw, wall == 0u || wall == 2u)) / 8.0;
-  let mat = U.mat[(*S).mats[wall]]; let lod = 1 + i32(smoothstep(4.0, 24.0, d) * 2.0);
-  let e = texAt(i32(mat.x), vec2i(floor(uv * f32(textureDimensions(materials).x >> u32(lod)))), lod);
-  let fr = pow(1.0 - saturate(dot(n, v)), 3.0);
-  let far = exp(-d * 0.05);
-  (*m) = Mat(0.10 + 0.25 * fr, STEEL, select(u32(mat.y), u32(mat.z), e.a > 0.5), 1.0, (e.r * 0.55 + e.b * 2.2) * far * (0.55 + 0.6 * fr), 1.0, vec2f(0.0), (*m).texel);
-  if (e.b > 0.5) { (*m).ramp2 = select((*m).ramp2, (*S).lampRamp.x, (*S).mats[wall] == 7u); }
+  let tx = max(hw - c.x * sign(r.x), 0.0) / max(abs(r.x), 1e-3); let ty = max(hh - c.y * sign(r.y), 0.0) / max(abs(r.y), 1e-3);
+  let d = min(min(tx, ty), 40.0); let h = c + r * d; let x = h.x / hw; let y = h.y / hh; let z = q.s + r.z * d;
+  let far = exp(-d * 0.035); let fr = pow(1.0 - saturate(dot(n, v)), 3.0);
+  var tone = 0.0; var ramp = STEEL;
+  if (ty < tx) {
+    if (r.y > 0.0) { tone = 0.16; if (abs(x) < 0.30) { tone = select(0.30, 1.5, fract(z / 6.0) < 0.62); ramp = WHITE; } }
+    else { tone = 0.02 + 0.10 * step(0.5, fract(z / 3.0)); }
+  } else {
+    let up = y * 0.5 + 0.5; tone = 0.03 + 0.62 * up * up; // a clear horizon is what makes metal read as metal
+    if (up < 0.46) { tone = 0.02 + 0.10 * up; ramp = SLATE; }
+    if (r.x < 0.0 && up > 0.70 && up < 0.84) { let i = floor((z - U.flow) * 0.55); ramp = VEIN_A + u32(hash11(i) * 3.0) % 3u; tone = 0.75; }
+    if (fract(z / 6.0) < 0.07) { tone *= 0.15; }
+  }
+  tone = tone * far + 0.35 * fr;
+  (*m) = Mat(0.06, ramp, ramp, 0.0, tone * 0.72, 1.0, vec2f(0.0), (*m).texel);
 }
 
 /** Everything scene 3 does to a wall, after its texture has been read. */
