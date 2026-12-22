@@ -7,6 +7,7 @@ import { Shared } from './engine/shared.ts';
 import { baseState } from './engine/state.ts';
 import type { FrameState } from './engine/types.ts';
 import { CockpitLayer } from './meshes/cockpit.ts';
+import { EXIT_OPEN, THROUGH, createBreakout } from './scenes/breakout.ts';
 import { createDescent } from './scenes/descent.ts';
 import { createEscape } from './scenes/escape.ts';
 import { createGeometry } from './scenes/geometry.ts';
@@ -101,15 +102,17 @@ export class Demo {
       : p);
     const [geometry, arena] = await Promise.all([
       guard('geometry', createGeometry(ctx)),
-      guard('arena', createArena(gpu, shared, { cockpit, quality: opts.quality, world, calm: opts.calm })),
+      guard('arena', createArena(gpu, shared, { cockpit, quality: opts.quality, world, calm: opts.calm, mineBehindExit: true })),
     ]);
+    const escape = await createEscape(ctx);
     const scenes = await step(Promise.all([
       { from: 0, scene: descent },
       guard('worlds', createWorlds(ctx)).then((scene) => ({ from: 64, scene })),
       { from: 72, scene: geometry },
       guard('automap', createAutomap(ctx, { map, outer: geometry, arena })).then((scene) => ({ from: 88, scene })),
       { from: 96, scene: arena },
-      createEscape(ctx).then((scene) => ({ from: 151.9, scene })),
+      { from: EXIT_OPEN, scene: createBreakout(ctx, arena, escape) },
+      { from: THROUGH, scene: escape },
     ]));
     const demo = new Demo(gpu, outW, outH, renderer, exit, ctx, map, scenes, opts);
     onStep(8, 8);

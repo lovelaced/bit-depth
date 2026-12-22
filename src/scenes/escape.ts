@@ -181,7 +181,7 @@ export async function createEscape(ctx: Ctx): Promise<Scene> {
         const size = gateSize(g.text);
         // We arrive from the far side, so turn the gate to face us.
         gateBlocks(g.text, { ...pose, basis: mulB(pose.basis, ypr(Math.PI, 0)) }, size, two || k === 4 ? RAMP.WHITE : [RAMP.WHITE, RAMP.HAZARD, RAMP.VEIN_B, RAMP.SODIUM, RAMP.WHITE, RAMP.WHITE][k], near, t, blocks);
-        if (near < 60 && !two) s.lights.push({ pos: add(pose.pos, xform(pose.basis, [0, 0, 1.5])), range: 30, lum: 3.2, ramp: RAMP.WHITE });
+        if (near < 115 && !two) s.lights.push({ pos: add(pose.pos, xform(pose.basis, [0, 0, 1.5])), range: 30, lum: 3.2 * smooth(115, 70, near), ramp: RAMP.WHITE });
       }
 
       // Dust and embers hang still in the tunnel; at this speed they become streaks.
