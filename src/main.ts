@@ -6,7 +6,9 @@ import { renderSoundtrack } from './audio/render.ts';
 import { Demo } from './demo.ts';
 import type { DemoOptions } from './demo.ts';
 import { BAR, DURATION, SAMPLE_RATE } from './timeline.ts';
+import { TITLE } from './credits.ts';
 import { DebugPanel } from './ui/debug.ts';
+import { drawTitle } from './ui/title.ts';
 
 const q = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -149,6 +151,7 @@ async function harness(gpu: Gpu): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  drawTitle($('title'), TITLE);
   let lost = false;
   const gpu = await requestGpu((why) => {
     lost = true;
