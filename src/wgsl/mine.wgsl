@@ -2,6 +2,7 @@
 //#include "mine_core"
 //#include "materials_meta"
 //#include "mine_rooms"
+//#include "mine_infect"
 
 struct VO { @builtin(position) pos: vec4f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
@@ -88,7 +89,8 @@ fn pulseAt(s: f32) -> vec2f { // strength, ramp offset
   var b = vec2f(0.0);
   for (var i = 0; i < 8; i++) {
     let q = U.pulses[i]; if (q.y <= 0.0) { continue; }
-    let x = (s - q.x) / q.w; let k = q.y * exp(-x * x) ;
+    let x = (s - q.x) / abs(q.w); var k = q.y * exp(-x * x);
+    if (q.w < 0.0) { k = q.y * select(exp(-x * x * 9.0), exp(x * 1.1), x < 0.0); } // negative width: a sharp front with a tail behind it
     if (k > b.x) { b = vec2f(k, q.z); }
   }
   return b;
@@ -138,10 +140,7 @@ fn shade(h: Hit) -> Shade {
       tu = normalize((*S).xp); // along the segment
       tv = normalize(cross(tu, n)) * select(-1.0, 1.0, wall == 1u);
       if (U.melt > 0.0) { // paint runs along the wall toward us
-        let lane = floor(uv.y * 32.0) / 32.0;
-        let run = hash21(vec2f(lane, f32(wall))) * 0.7 + 0.3;
-        uv.x -= F.world * 0.42 * run * U.melt;
-        uv.y += sin(uv.x * 5.0 + F.world * 1.3 + lane * 9.0) * 0.05 * U.melt;
+        uv = meltUv(uv, f32(wall));
       }
     }
     scale = 8.0;
@@ -156,20 +155,18 @@ fn shade(h: Hit) -> Shade {
       if (sg.x > 0.0) {
         let lit = sg.y > 0.995;
         m = Mat(pow(sg.y, 1.7), select(STEEL, HAZARD, sg.y > 0.4), 0u, 0.0, select(0.0, 0.7 * dyn[si].y, lit), 0.2, vec2f(0.0), m.texel);
-        if (wall == 4u && lit) { // the title: every letter of COLOR burns in its own ramp
-          let x = (facade.x - (*S).signAt.x) / (*S).signAt.z;
-          m.ramp = SODIUM;
-          if (abs(x) < U.title.x) { let k = u32(clamp((x / U.title.x * 0.5 + 0.5) * 5.0, 0.0, 4.0)); m.ramp = array<u32, 5>(VEIN_A, SODIUM, ACID, VEIN_B, VEIN_C)[k]; }
-          m.emit = 1.5;
-        }
+        if (wall == 4u) { titlePaint(&m, sg.y, (facade.x - (*S).signAt.x) / (*S).signAt.z, (facade.y - (*S).signAt.y) / (*S).signAt.w); }
       }
     }
     let anyRock = mid == 2u;
     if (anyRock) { // colored seams
+      if (U.vein.x + U.vein.z > 0.0) { thinVein(&m, uv, foot / 8.0 / facing, s, f32(wall)); }
       let pl = pulseAt(s); let k = m.mask * U.veins;
       m.emit = m.mask * (0.05 * U.veins + 0.42 * U.veins * U.veins + 2.4 * pl.x * U.veins);
+      if (U.vein.y > 0.0) { m.emit = m.mask * (U.vein.y * (0.4 + m.albedo) + 2.4 * pl.x * U.veins); }
       m.ramp2 = VEIN_A + u32(floor(hash11(floor(s / 23.0) + f32(wall)) * 3.0) + pl.y) % 3u;
     }
+    if (kind == K_WALL && U.ooze.y + U.ooze.z + U.ooze.w > 0.0) { infectWall(&m, si, wall, s, w, h.s.t, width, p, n, v, foot / facing); }
     if (U.title.z > 0.0 && kind == K_WALL && ((*S).flags & F_YARD) == 0u) { // fire behind the slabs that let go
       let c = crumbleAt(wall, s, w, 8.0); let beat = 0.75 + 0.25 * sin(F.world * 9.0 + c.seed * 40.0);
       let crack = smoothstep(0.16, 0.03, c.edge) * c.go;
@@ -192,15 +189,10 @@ fn shade(h: Hit) -> Shade {
       let side = sign(d2.x); let slid = vec2f(d2.x - side * open * 4.6, d2.y);
       uv = vec2f(slid.x, -slid.y) / 8.6 + 0.5; scale = 8.6;
       m = material(select(19u, 22u, style == 5u), uv, foot / 8.6 / facing); m.ramp2 = dr;
-      if (style == 5u) { m.emit += m.mask * 0.16; }
+      if (style == 5u) { m.emit += m.mask * (0.16 + 1.3 * U.ooze2.z); }
     } else if (style == 3u) { // an eye: the opening is the pupil
-      let r = length(d2); let ap = open * 3.6; let a = atan2(d2.y, d2.x);
-      let iris = smoothstep(ap + 1.7, ap + 1.5, r);
-      let fib = 0.45 + 0.35 * step(0.5, fract(a * 11.0 / PI + hash11(floor(a * 22.0 / PI)) * 0.4)) + 0.2 * smoothstep(ap, ap + 1.6, r);
-      let vein = step(0.93, noise3(vec3f(d2 * 2.2, 4.0)) + 0.32 * step(3.9, r) * noise3(vec3f(d2 * 7.0, 1.0)));
-      m = Mat(mix(0.78 - vein * 0.4, fib, iris), select(WHITE, dr, false), VEIN_A, 0.0, 0.0, 0.7, vec2f(0.0), floor(d2 * 14.0));
-      m.ramp = select(select(WHITE, VEIN_A, vein > 0.5), ACID, iris > 0.5);
-      m.emit = iris * 0.35 * fib;
+      let k = select(length((*S).x3 - (*S).x0), (*S).e23.w - (*S).e01.y, h.s.wall == 0u) / 7.0;
+      var g = 0.0; m = eyeShade(d2, open, k, h.s.w, &g); m.gloss = g; o.id = 0.62 + h.s.w * 0.03;
     } else {
       let r = length(d2); let a = atan2(d2.y, d2.x);
       let blade = (a + open * 1.4 + r * 0.16) / TAU * 8.0; let f = fract(blade);
@@ -209,7 +201,7 @@ fn shade(h: Hit) -> Shade {
       m.albedo *= 0.55 + 0.45 * step(0.05, f);
       o.line = select(0.0, 1.0, f < 0.03 + foot * 0.2);
       if (style == 4u) { // white light leaks around the opening
-        m.emit += smoothstep(1.4, 0.0, r - U.exitAperture) * step(0.001, U.exitAperture) * 2.0;
+        m.emit += smoothstep(1.4, 0.0, r - U.exitAperture) * step(0.001, U.exitAperture) * 2.0 * U.white;
       }
     }
   } else if (kind == K_GLASS) {

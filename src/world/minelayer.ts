@@ -53,6 +53,17 @@ export interface MineFx {
   fire: number;
   /** 1 = the yard is flooded with white light. */
   white: number;
+  // Scenes 1 to 3, see wgsl/mine_infect.wgsl.
+  /** Texels stripped off each side of a seam, resting glow (0 = derive it from `veins`), share of the seams awake. */
+  vein: [number, number, number];
+  /** Pupil radius, iris radius, iris ramp, fleck ramp. */
+  eye: [number, number, number, number];
+  /** The breathing panel: half length in meters, center and half height across the wall 0..1. */
+  panel: [number, number, number];
+  /** Meters the melt has run, then rivers, marble and chrome 0..1. */
+  ooze: [number, number, number, number];
+  /** Drift of the marbling, extra wave height in meters, light in the access doors. */
+  ooze2: [number, number, number];
   /** Segment that contains the camera, and the transform from camera space into it. */
   startSeg: number;
   toSeg: { pos: V3; basis: Basis };
@@ -64,6 +75,7 @@ export interface MineFx {
 export const defaultFx = (): MineFx => ({
   pulses: [], breatheAt: 0, breathe: 0, infect: 0, melt: 0, liquid: 0, wet: 0.6, flow: 0, dry: 0, outside: 0,
   hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, white: 0, pipeGlow: 1, crumble: 0, fire: 0,
+  vein: [0, 0, 0], eye: [0.62, 1.8, RAMP.ACID, RAMP.SODIUM], panel: [4, 0.37, 0.27], ooze: [0, 0, 0, 0], ooze2: [0, 0, 0],
   startSeg: 0, toSeg: { pos: [0, 0, 0], basis: IDENT }, door: () => 1, lamp: () => 1, flash: () => 0,
 });
 
@@ -79,7 +91,9 @@ export class MineBuffers {
   private dynData: Float32Array;
   /** Half width of COLOR in the title sign, as a fraction of the sign. */
   titleHalf = 0.2;
-  private u = new Float32Array(32 + 20 + 4 + 12 + 96);
+  /** Center of COLOR in the title sign, -1..1. The word is not quite in the middle. */
+  titleMid = 0.048;
+  private u = new Float32Array(32 + 20 + 4 + 12 + 20 + 96);
 
   constructor(gpu: Gpu, mine: Mine, materialLayers: Record<string, number>, signRects: Map<string, SignRect>) {
     this.gpu = gpu;
@@ -144,7 +158,7 @@ export class MineBuffers {
     this.dynData = new Float32Array(n * 4);
     this.dyn = d.createBuffer({ label: 'seg-dyn', size: n * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.uni = d.createBuffer({ label: 'mine-u', size: this.u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 68 + i * 4));
+    MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 88 + i * 4));
     const vis = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE;
     this.layout = d.createBindGroupLayout({
       label: 'mine',
@@ -198,6 +212,12 @@ export class MineBuffers {
     u[55] = fx.fire;
     // Rows of the rotation that takes camera space into the starting segment.
     u.set([r[0], up[0], f[0], fx.toSeg.pos[0], r[1], up[1], f[1], fx.toSeg.pos[1], r[2], up[2], f[2], fx.toSeg.pos[2]], 56);
+    u.set(fx.vein, 68);
+    u[71] = this.titleMid;
+    u.set(fx.eye, 72);
+    u.set(fx.panel, 76);
+    u.set(fx.ooze, 80);
+    u.set(fx.ooze2, 84);
     this.gpu.queue.writeBuffer(this.uni, 0, u);
     const n = this.mine.segs.length;
     for (let i = 0; i < n; i++) {

@@ -1,6 +1,7 @@
 // The mine: segments, portals, distance functions. Included by the geometry and fog passes.
 // MINE_GROUP and WORLD_B are defined at link time.
 //#include "gbuffer"
+//#include "mine_infect_geo"
 
 struct Seg {
   e01: vec4f, e23: vec4f,                         // entry corners: BL, BR, TR, TL (z = 0)
@@ -25,6 +26,12 @@ struct MineU {
   shipS: f32, gfx: f32, startSeg: f32, white: f32, // white: the yard floods with light (escape)
   title: vec4f,                                    // half width of the word COLOR in the title sign, pipe glow, crumble, fire
   toSegR: vec4f, toSegU: vec4f, toSegF: vec4f,     // camera space to the starting segment: rows, w = offset
+  // Scenes 1 to 3 (see mine_infect.wgsl). All zero elsewhere.
+  vein: vec4f,                                     // texels stripped off each side of a seam, resting glow, share awake, center of COLOR in the title
+  eye: vec4f,                                      // pupil radius, iris radius, iris ramp, fleck ramp
+  panel: vec4f,                                    // breathing panel: half length m, center and half height across the wall
+  ooze: vec4f,                                     // meters the melt has run, rivers, marble, chrome (0..1)
+  ooze2: vec4f,                                    // marble drift, wave height, access door light, free
   mat: array<vec4f, 24>,                           // texture layer, ramp, second ramp, gloss
 }
 @group(MINE_GROUP) @binding(0) var<storage, read> segs: array<Seg>;
@@ -121,11 +128,10 @@ fn map(si: u32, p: vec3f) -> Surf {
   if (U.liquid > 0.0 && r.d < 2.0) { // waves use the perimeter so they join at corners
     let c = (f32(r.wall) + r.w) * TAU / 4.0; let T = F.world;
     let wv = sin(s * 0.9 - T * 5.0 + sin(c * 2.0 + T) * 1.4) * 0.5 + sin(s * 0.43 + c * 3.0 + T * 2.3) * 0.35 + sin(s * 2.3 - T * 7.0 + c * 5.0) * 0.12;
-    r.d = (r.d - (wv + 0.7) * 0.42 * U.liquid) * mix(1.0, 0.72, U.liquid);
+    r.d = (r.d - (wv + 0.7) * (0.42 + U.ooze2.y) * U.liquid) * mix(1.0, 0.72, U.liquid);
   }
   if (U.breathe > 0.0 && r.wall == 3u && r.d < 1.0) {
-    let k = smoothstep(2.6, 0.6, abs(s - U.breatheAt)) * smoothstep(0.02, 0.3, r.w) * smoothstep(0.98, 0.7, r.w);
-    r.d -= U.breathe * k;
+    r.d = (r.d - U.breathe * panelSwell(s, r.w)) * 0.92;
   }
   let shellD = min(raw.x, min(raw.y, min(raw.z, raw.w)));
   if (collar < r.d) { r.d = collar; r.kind = K_COLLAR; }
@@ -175,15 +181,20 @@ fn map(si: u32, p: vec3f) -> Surf {
   // Do not let a long step jump over a door that is still out of range.
   if ((*S).doorOut != 0u && d1 >= 3.0) { r.d = min(r.d, d1 - 1.0); }
   if ((*S).doorIn != 0u && d0 >= 3.0) { r.d = min(r.d, d0 - 1.0); }
+  // Eyes bulge up to 2.3 m out of their doors, so rays have to slow down sooner.
+  if ((*S).doorOut == 3u && d1 >= 3.0) { r.d = min(r.d, d1 - 2.5); }
+  if ((*S).doorIn == 3u && d0 >= 3.0) { r.d = min(r.d, d0 - 2.5); }
   if ((*S).doorOut != 0u && d1 < 3.0) {
     let q = p - (*S).xp;
     let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu)); var k = doorD((*S).doorOut, e, d1, dyn[si].x);
+    var part = r.w; if ((*S).doorOut == 3u) { let y = eyeD(e, d1, dyn[si].x, length(X3 - X0) / 7.0); k = y.x; part = y.y; }
     if ((fl & F_FACADE) != 0u) { let h = (*S).hole; k = max(k, max(max(h.x - e.x, e.x - h.y), max(h.z - e.y, e.y - h.w))); }
-    if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 1u; }
+    if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 1u; r.w = part; }
   }
   if ((*S).doorIn != 0u && d0 < 3.0 && (*S).prev >= 0) {
-    let k = doorD((*S).doorIn, p.xy, d0, dyn[u32((*S).prev)].x);
-    if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 0u; }
+    var k = doorD((*S).doorIn, p.xy, d0, dyn[u32((*S).prev)].x);
+    var part = r.w; if ((*S).doorIn == 3u) { let y = eyeD(p.xy, d0, dyn[u32((*S).prev)].x, length(E3 - E0) / 7.0); k = y.x; part = y.y; }
+    if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 0u; r.w = part; }
   }
   if ((fl & F_NEON) != 0u) { // scene 4: lamps along one edge of the twist, then the windows
     let k = neonD(p, t, quadPoint(E0, E1, E2, E3, 0.965, 0.96), quadPoint(X0, X1, X2, X3, 0.965, 0.96), len);

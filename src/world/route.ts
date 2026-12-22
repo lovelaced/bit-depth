@@ -34,9 +34,9 @@ export function buildMine(): MineWorld {
   yard.flags = FLAG.ROUTE | FLAG.CAP_IN | FLAG.YARD | FLAG.FACADE | FLAG.LAMP_A | FLAG.LAMP_B | FLAG.LAMPBOX;
   const opening = yard.exit;
   yard.hole = [opening[0][0], opening[1][0], opening[0][1], opening[2][1]];
-  yard.entry = [[-23, -9], [24, -9], [22, 21], [-21, 20]];
-  yard.exit = [[-22, -8], [22, -8], [21, 17], [-21, 17]];
-  yard.mats = ['floor', 'rock_a', 'rock_b', 'rock_a'];
+  yard.entry = [[-23, -6.6], [24, -6.6], [22, 21], [-21, 20]];
+  yard.exit = [[-22, -5.6], [22, -5.6], [21, 17], [-21, 17]];
+  yard.mats = ['concrete', 'rock_a', 'rock_b', 'rock_a'];
   yard.facet = 2.4;
   yard.door = 'exit';
   yard.sign = { text: 'title', wall: 4, along: 0, across: 7.2 };
@@ -67,7 +67,9 @@ export function buildMine(): MineWorld {
   // Scene 2.
   door(m.phrase(24, 28.7, 'vein', '. l30 u16 .< r34 .* l22 d18 r28> . .!', 2), 28);
   m.phrase(28.7, 31.1, 'vein', 'l26 . r30^ . r12 .', 2);
-  m.phrase(31.1, 34.5, 'works', '. . .* . . .* . .', 2);
+  // Bar 32: the left wall of the fifth segment faces us through a bend. One of its panels will breathe.
+  const quiet = m.phrase(31.1, 34.5, 'works', '.x1.2 .x1.2 r12 r34 .x1.2 .x0.8 .x0.9 l18x0.8', 2);
+  quiet[4].mats[3] = 'panel_a';
   door(m.phrase(34.5, 36.7, 'vein', 'r30 d20< l34 . .!', 2), 36);
   m.phrase(36.7, 40, 'vein', 'l30 r26 .> r34 l20 .* .', 2);
 
@@ -82,8 +84,9 @@ export function buildMine(): MineWorld {
       s.doorBar = bars[i] ?? -1;
     });
   };
-  eyes(m.phrase(47.2, 49.6, 'hall', '. . .! . . . .!', 3), [48, 49.5]);
-  eyes(m.phrase(49.6, 56, 'works', 'r28 .> l30 .! u20 . r24 .!* l30 d22< . .! r26 . l22 . .!', 3), [51, 52, 53.5, 55]);
+  // We pass each eye 0.6 bars after it blinks, with a straight run before it so it is seen in full.
+  eyes(m.phrase(47.2, 50.1, 'hall', '.x0.93 .x0.93 .x0.93 .x0.93! r14 l14 . .!', 3), [48, 49.5]);
+  eyes(m.phrase(50.1, 56, 'works', 'r28 .> l20 .! u16x0.89 .x0.89 .x0.89! r30* . l14 .! d20< l24 . .! r12x1.07', 3), [51, 52, 53.5, 55]);
   m.phrase(56, 59.05, 'flesh', 'l28 . r26 .* u18 l24 . r20 .', 3);
   m.phrase(59.05, 61.4, 'hall', '. . . . . . .', 3);
   m.phrase(61.4, 64, 'flesh', 'r28 . l30 d18 .* r22 .', 3);

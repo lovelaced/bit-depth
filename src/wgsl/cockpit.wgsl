@@ -146,7 +146,8 @@ fn digitBit(d: u32, c: vec2i) -> f32 {
       let glyph = bow || blade || teeth;
       let newest = held == 1u && (u32(C.keys + 0.5) >> (i + 1u)) == 0u;
       let fl = select(0.0, C.keyFlash, newest);
-      e = select(select(0.04, 0.17, glyph), select(0.42, 0.95, glyph), held == 1u) * baseE * C.power + fl * select(2.6, 1.2, glyph);
+      if (held == 0u) { a = 0.03; gloss = 0.0; } // an empty slot is dead glass: stray light must not make it look lit
+      e = select(select(0.004, 0.035, glyph), select(0.42, 0.95, glyph), held == 1u) * baseE * C.power + fl * select(2.6, 1.2, glyph);
     }
     case LAMP: {
       let r = f32(part % 7u); let al = step(0.5, fract(F.beat * 0.5 + r * 0.13));

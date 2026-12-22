@@ -42,6 +42,7 @@ export interface PostParams {
   pack: number;
   // Feedback, in index space.
   persist: number; // chance that a pixel keeps its history
+  streak: number; // 1 = history smears into tails along rays from the center instead of dissolving
   zoom: number; // history grows by this factor each tick (1 = still)
   twist: number; // radians per tick
   drift: readonly [number, number]; // pixels per tick
@@ -57,7 +58,7 @@ export interface PostParams {
 export const defaultPost = (): PostParams => ({
   exposure: 1, gamma: 1.7, bloom: 0.35, bloomThreshold: 0.9, shades: 16, dither: 1,
   line: 0, lineRamp: -1, lineLum: 0.8, lineOnly: 0, duotone: 0, flood: 0, pack: 0,
-  persist: 0, zoom: 1, twist: 0, drift: [0, 0], mosh: 0, melt: 0,
+  persist: 0, streak: 0, zoom: 1, twist: 0, drift: [0, 0], mosh: 0, melt: 0,
   waveCenter: [0, 0, 0], waveRadius: -1, waveWidth: 2, altAll: 0,
 });
 
