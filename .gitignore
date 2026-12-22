@@ -1,0 +1,7 @@
+node_modules
+dist
+shots
+*.wav
+.vite*
+.DS_Store
+tmp
