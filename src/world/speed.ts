@@ -4,7 +4,7 @@ import { Integral, clamp, mix, smooth } from '../engine/math.ts';
 // Speeds in m/s from the brief, with short ramps so velocity stays continuous.
 const speed = (bar: number): number => {
   const keys: [number, number][] = [
-    [0, 0], [3.4, 0.4], [4.6, 12], [23.5, 12], [24.5, 16], [39, 16], [39.25, 13], [40.25, 24], [71.5, 24], [72.5, 20], [80, 20],
+    [0, 0], [2.6, 0.8], [4.4, 12], [23.5, 12], [24.5, 16], [39, 16], [39.25, 13], [40.25, 24], [71.5, 24], [72.5, 20], [80, 20],
   ];
   for (let i = 0; i + 1 < keys.length; i++) {
     const [a, va] = keys[i];
@@ -18,7 +18,7 @@ const inbound = new Integral((b) => speed(b) * 1.5, 0, 80, 3200);
 export const distanceAtBar = (bar: number): number => inbound.at(clamp(bar, 0, 80));
 
 /** The hover point is this far from the start of the yard segment. */
-export const HOVER = 14;
+export const HOVER = 25;
 
 // The escape: 45 rising to 90 m/s over bars 152 to 176.
 const ESC0 = 152;

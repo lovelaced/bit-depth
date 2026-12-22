@@ -22,7 +22,7 @@ struct Frame {
 struct Light {
   pos: vec3f, range: f32,
   dir: vec3f, cosOuter: f32,  // cosOuter = -1 for a point light
-  lum: f32, ramp: u32, cosInner: f32, pad: f32,
+  lum: f32, ramp: u32, cosInner: f32, meshOnly: f32, // meshOnly: the mine already has this lamp
 }
 
 @group(0) @binding(0) var<uniform> F: Frame;

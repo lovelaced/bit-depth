@@ -10,8 +10,13 @@ import { distanceAtBar, metersToMouth } from './speed.ts';
 /** The route curve at distance s: position and portal-aligned frame, in the segment's own space. */
 export function curveAt(w: MineWorld, route: readonly number[], s: number): Pose & { i: number } {
   const { seg, along, i } = locate(w.mine, route, s);
-  const t = along;
   const L = seg.len;
+  if (along > 1) { // beyond the last portal: straight on
+    const o = (along - 1) * L;
+    const f = seg.exitBasis.f;
+    return { seg: seg.id, pos: [seg.exitPos[0] + f[0] * o, seg.exitPos[1] + f[1] * o, seg.exitPos[2] + f[2] * o], basis: seg.exitBasis, i };
+  }
+  const t = along;
   const P3 = seg.exitPos;
   const f3 = seg.exitBasis.f;
   // Hermite with portal normals as tangents.

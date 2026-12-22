@@ -115,6 +115,7 @@ export class Shared {
       this.l[o + 8] = L.lum;
       this.lu[o + 9] = L.ramp;
       this.l[o + 10] = L.cosInner ?? 1;
+      this.l[o + 11] = L.meshOnly ? 1 : 0;
     }
     if (n) this.gpu.queue.writeBuffer(this.lights, 0, this.l, 0, n * 12);
   }

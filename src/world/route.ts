@@ -6,13 +6,15 @@ import { GREETINGS } from '../credits.ts';
 import { RAMP } from '../engine/ramps.ts';
 import { clamp, hash, mix } from '../engine/math.ts';
 
-export const YARD_LEN = 40;
+export const YARD_LEN = 46;
 /** Route distance of the mine mouth. */
 export const MOUTH = YARD_LEN;
 /** Route distance of the hover point at bar 0. */
 export const ORIGIN = MOUTH - HOVER;
+/** On bar 152 the ship is this far outside the reactor's exit portal. */
+export const LAUNCH = 12;
 /** Meters between the end of the twisting corridor and the reactor chamber. */
-export const ACCESS_LEN = 2430 - (2137.5 - HOVER);
+export const ACCESS_LEN = 2430 - LAUNCH - (2137.5 - HOVER);
 
 export interface MineWorld {
   mine: Mine;
@@ -27,14 +29,19 @@ export function buildMine(): MineWorld {
 
   // The yard: a walled pit in front of the mouth.
   const yard = m.stretch(YARD_LEN, 'shaft', '.', 1)[0];
-  yard.flags = FLAG.ROUTE | FLAG.CAP_IN | FLAG.YARD | FLAG.LAMP_A | FLAG.LAMP_B;
-  yard.entry = [[-19, -10], [19, -10], [21, 17], [-20, 18]];
-  yard.mats = ['rock_b', 'rock_a', 'rock_b', 'rock_a'];
-  yard.facet = 2.2;
+  // Its far wall is a steel facade with the shaft opening cut into it and the mine's name above.
+  yard.flags = FLAG.ROUTE | FLAG.CAP_IN | FLAG.YARD | FLAG.FACADE | FLAG.LAMP_A | FLAG.LAMP_B | FLAG.LAMPBOX;
+  const opening = yard.exit;
+  yard.hole = [opening[0][0], opening[1][0], opening[0][1], opening[2][1]];
+  yard.entry = [[-23, -9], [24, -9], [22, 21], [-21, 20]];
+  yard.exit = [[-22, -8], [22, -8], [21, 17], [-21, 17]];
+  yard.mats = ['floor', 'rock_a', 'rock_b', 'rock_a'];
+  yard.facet = 2.4;
   yard.door = 'exit';
+  yard.sign = { text: 'title', wall: 4, along: 0, across: 7.2 };
   yard.lamps = [
-    { pos: [-6.2, 3.4, YARD_LEN - 3], lum: 9, ramp: RAMP.SODIUM, flicker: 0 },
-    { pos: [6.2, 3.4, YARD_LEN - 3], lum: 9, ramp: RAMP.SODIUM, flicker: 0.4 },
+    { pos: [-6.6, 4.4, YARD_LEN - 2.2], lum: 12, ramp: RAMP.SODIUM, flicker: 0 },
+    { pos: [7.4, -1, YARD_LEN - 2.4], lum: 7, ramp: RAMP.COLD, flicker: 0.4 },
   ];
 
   // Scene 1. Doors sit three beats past the bar on which they open.
@@ -42,22 +49,25 @@ export function buildMine(): MineWorld {
   const door = (segs: Seg[], bar: number, ramp: number = RAMP.HAZARD) => {
     const s = segs[segs.length - 1];
     s.doorRamp = ramp;
+    s.access = bar === 10 || bar === 14 || bar === 18;
     doors.push([s, bar]);
   };
-  door(m.stretch(distanceAtBar(6.75) - HOVER, 'shaft', '. . . d14!', 1), 6);
+  const mouth = m.stretch(distanceAtBar(6.75) - HOVER, 'shaft', '. . d14!', 1);
+  mouth[0].entry = opening;
+  door(mouth, 6);
   door(m.phrase(6.75, 8.75, 'rock', 'd26 r32* .< r24!', 1), 8);
-  door(m.phrase(8.75, 10.75, 'rock', '. l36> u16 l22!', 1), 10, RAMP.COLD);
+  door(m.phrase(8.75, 10.75, 'rock', '. l36> u16 l22!', 1), 10, RAMP.COLD); // blue access
   door(m.phrase(10.75, 12.75, 'shaft', 'l28 .^ r40 .!', 1), 12);
-  door(m.phrase(12.75, 14.75, 'rock', 'd30 d34 r22v .!', 1), 14, RAMP.TRIM);
-  door(m.phrase(14.75, 18.75, 'gallery', 'u32 u32 .* . r16< . .* l14!', 1), 18);
-  door(m.phrase(18.75, 22.75, 'gallery', '. .* r26 .> . l30 .* .!', 1), 22, RAMP.COLD);
+  door(m.phrase(12.75, 14.75, 'rock', 'd30 d34 r22v .!', 1), 14, RAMP.HAZARD); // yellow access
+  door(m.phrase(14.75, 18.75, 'gallery', 'u32 u32 .* . r16< . .* l14!', 1), 18, RAMP.TRIM); // red access
+  door(m.phrase(18.75, 22.75, 'gallery', '. .* r26 .> . l30 .* .!', 1), 22);
   m.phrase(22.75, 24, 'works', 'r34 r30>', 1);
 
   // Scene 2.
   door(m.phrase(24, 28.7, 'vein', '. l30 u16 .< r34 .* l22 d18 r28> . .!', 2), 28);
   m.phrase(28.7, 31.1, 'vein', 'l26 . r30^ . r12 .', 2);
   m.phrase(31.1, 34.5, 'works', '. . .* . . .* . .', 2);
-  door(m.phrase(34.5, 36.7, 'vein', 'r30 d20< l34 . .!', 2), 36, RAMP.TRIM);
+  door(m.phrase(34.5, 36.7, 'vein', 'r30 d20< l34 . .!', 2), 36);
   m.phrase(36.7, 40, 'vein', 'l30 r26 .> r34 l20 .* .', 2);
 
   // Scene 3.
@@ -86,13 +96,28 @@ export function buildMine(): MineWorld {
 
   for (const [s, bar] of doors) s.doorBar = bar;
 
-  // Signs. Greetings run through scenes 1 to 4.
-  const spots = inbound.map((id) => m.segs[id]).filter((s) => s.id > 1 && s.len > 7 && s.door === 'none');
-  GREETINGS.forEach((text, i) => {
-    const s = spots[Math.floor(((i + 0.6) / GREETINGS.length) * spots.length)];
-    const wall = s.side >= 0 ? (s.sideWall === 1 ? 3 : 1) : hash(i * 17 + 3) > 0.5 ? 1 : 3;
-    s.sign = { text, wall, along: 0.5, across: 0.6, height: 1.15 };
-  });
+  // Signs. The mine talks to its workers; greetings run through scenes 1 to 4.
+  const free = inbound.map((id) => m.segs[id]).filter((s) => s !== yard && s.len > 7);
+  const put = (bar: number, text: string, wall?: number) => {
+    const want = ORIGIN + distanceAtBar(bar);
+    const s = free.filter((q) => !q.sign).sort((x, y) => Math.abs(x.s0 + x.len / 2 - want) - Math.abs(y.s0 + y.len / 2 - want))[0];
+    const side = wall ?? (hash(s.id * 17 + 3) > 0.5 ? 1 : 3);
+    const w = s.side >= 0 && s.sideWall === side ? (side === 1 ? 3 : 1) : side;
+    s.sign = { text, wall: w, along: 0.5, across: w === 1 ? 0.58 : 0.42 };
+  };
+  put(5.4, 'days', 1);
+  put(7.6, 'keep_clear');
+  put(9.4, 'shaft');
+  put(13.4, 'level_12');
+  put(15.4, 'no_open_color', 1);
+  put(16.6, 'drill_zone', 3);
+  put(20.6, 'wear_mask', 1);
+  put(23.6, 'reactor', 1);
+  put(26, 'do_not_look', 3);
+  put(35.2, 'reactor', 3);
+  put(44, 'up', 1);
+  put(60, 'reactor', 1);
+  GREETINGS.forEach((_, i) => put(5.9 + (i / (GREETINGS.length - 1)) * 71, i % 3 === 2 ? `greet${i}_paint` : `greet${i}`));
 
   // The way out: an access shaft from the reactor to the end of the twisting corridor, then every
   // segment we flew in through. Bends relax as the speed rises: at 90 m/s a 36 degree corner would

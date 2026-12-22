@@ -1,5 +1,6 @@
 // Geometry pass for the mine: march, find the material, light it.
 //#include "mine_core"
+//#include "materials_meta"
 
 struct VO { @builtin(position) pos: vec4f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VO {
@@ -35,7 +36,7 @@ fn lampLight(l: ptr<function, Lit>, lp: vec4f, ramp: u32, level: f32, p: vec3f, 
   let wrap = max(dot(n, L) * 0.88 + 0.12, 0.0);
   let a = lp.w * level * win / (1.0 + r * r * 0.22) * occl;
   let h = normalize(L + v); let sp = pow(max(dot(n, h), 0.0), mix(10.0, 70.0, gloss)) * gloss * 2.2;
-  litAdd(l, a * (wrap * albedo + sp * albedo * wrap), ramp, 0.9);
+  litAdd(l, a * (wrap * albedo + sp * albedo * wrap), ramp, 0.58);
 }
 
 /** Lamps of one segment and its neighbors, seen from a point in segment si. */
@@ -95,15 +96,13 @@ fn pulseAt(s: f32) -> vec2f { // strength, ramp offset
 fn signTexel(S: ptr<storage, Seg, read>, along: f32, across: f32, width: f32, wall: u32) -> vec2f { // coverage, letter
   if ((*S).lampRamp.w != wall || (*S).sign.z <= 0.0) { return vec2f(0.0); }
   var x = (along - (*S).signAt.x) / (*S).signAt.z; var y = (across - (*S).signAt.y) * width / (*S).signAt.w;
+  if (wall == 4u) { y = (across - (*S).signAt.y) / (*S).signAt.w; }
   if (wall == 1u) { x = -x; } // read left to right while flying in
   if (wall == 3u) { y = -y; }
-  if (U.outside > 1.5) { x = -x; }
-  let border = vec2f(1.0) - abs(vec2f(x, y));
-  if (min(border.x, border.y) < 0.0) { return vec2f(0.0); }
-  let uv = vec2f(x, -y) * 0.5 / vec2f(0.94, 0.82) + 0.5;
-  if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return vec2f(1.0, step(min(border.x * (*S).signAt.z, border.y * (*S).signAt.w), 0.06)); }
-  let tx = (*S).sign.xy + floor(uv * (*S).sign.zw);
-  return vec2f(1.0, textureLoad(signs, vec2i(tx), 0).r);
+  let uv = vec2f(x, -y) * 0.5 + 0.5;
+  if (any(uv < vec2f(0.0)) || any(uv >= vec2f(1.0))) { return vec2f(0.0); }
+  let v = textureLoad(signs, vec2i((*S).sign.xy + floor(uv * (*S).sign.zw)), 0).r;
+  return vec2f(step(0.002, v), v); // 0 = wall, 1 = lit letter, between = paint
 }
 
 fn shade(h: Hit) -> Shade {
@@ -122,12 +121,17 @@ fn shade(h: Hit) -> Shade {
     let E0 = vec3f((*S).e01.xy, 0.0); let E1 = vec3f((*S).e01.zw, 0.0); let E2 = vec3f((*S).e23.xy, 0.0); let E3 = vec3f((*S).e23.zw, 0.0);
     let wall = h.s.wall; var width = length(E1 - E0); var w = h.s.w;
     if (wall == 1u) { width = length(E2 - E1); } else if (wall == 2u) { width = length(E3 - E2); } else if (wall == 3u) { width = length(E0 - E3); }
-    if (kind == K_CAP) { uv = p.xy / 8.0; tu = vec3f(1, 0, 0); tv = vec3f(0, -1, 0); }
+    var facade = vec2f(0.0);
+    if (kind == K_CAP) {
+      let q = p - (*S).xp; facade = vec2f(dot(q, (*S).xr), dot(q, (*S).xu));
+      if (wall != 4u) { facade = p.xy; }
+      uv = vec2f(facade.x, -facade.y) / 8.0; tu = vec3f(1, 0, 0); tv = vec3f(0, -1, 0);
+    }
     else {
       let across = select(w, 1.0 - w, wall == 1u); // texture v runs from the top of side walls
       let big = select(1.0, 3.0, ((*S).flags & F_YARD) != 0u);
-      uv = vec2f(h.s.t * max(1.0, round((*S).len / 8.0)), across * max(1.0, round(width / 9.0)) * big);
-      if (big > 1.0) { uv.x = along / 8.0; }
+      uv = vec2f(h.s.t * max(1.0, round((*S).len / 8.0)), across * max(1.0, round(width / 9.0)));
+      if (big > 1.0) { uv.x = along / 8.0; uv.y = across * round(width / 8.0); }
       tu = normalize((*S).xp); // along the segment
       tv = normalize(cross(tu, n)) * select(-1.0, 1.0, wall == 1u);
       if (U.melt > 0.0) { // paint runs along the wall toward us
@@ -138,16 +142,29 @@ fn shade(h: Hit) -> Shade {
       }
     }
     scale = 8.0;
-    m = material((*S).mats[wall], uv, foot / 8.0 / facing);
+    var mid = 4u; if (wall < 4u) { mid = (*S).mats[wall]; }
+    m = material(mid, uv, foot / 8.0 / facing);
+    if (mid == 7u) { m.ramp2 = (*S).lampRamp.x; m.emit *= 2.4 * dyn[si].y; }
+    if (mid == 6u) { m.emit *= materialBlink(uv, f32(si), F.beat); }
     o.id += f32(wall) * 0.11;
-    if (kind == K_WALL && !gfx) {
-      let sg = signTexel(S, along, w, width, wall);
-      if (sg.x > 0.0) { m = Mat(mix(0.16, 1.0, sg.y), select(STEEL, HAZARD, sg.y > 0.5), 0u, 0.0, sg.y * 0.22, 0.2, vec2f(0.0), m.texel); }
+    if (!gfx && (F.flags & STRIP_TEX) == 0u) {
+      var sg = vec2f(0.0);
+      if (wall == 4u) { sg = signTexel(S, facade.x, facade.y, 1.0, 4u); } else if (kind == K_WALL) { sg = signTexel(S, along, w, width, wall); }
+      if (sg.x > 0.0) {
+        let lit = sg.y > 0.995;
+        m = Mat(pow(sg.y, 1.7), select(STEEL, HAZARD, sg.y > 0.4), 0u, 0.0, select(0.0, 0.7 * dyn[si].y, lit), 0.2, vec2f(0.0), m.texel);
+        if (wall == 4u && lit) { // the title: every letter of COLOR burns in its own ramp
+          let x = (facade.x - (*S).signAt.x) / (*S).signAt.z;
+          m.ramp = SODIUM;
+          if (abs(x) < U.title.x) { let k = u32(clamp((x / U.title.x * 0.5 + 0.5) * 5.0, 0.0, 4.0)); m.ramp = array<u32, 5>(VEIN_A, SODIUM, ACID, VEIN_B, VEIN_C)[k]; }
+          m.emit = 1.5;
+        }
+      }
     }
-    let anyRock = (*S).mats[wall] <= 2u;
+    let anyRock = mid == 2u;
     if (anyRock) { // colored seams
       let pl = pulseAt(s); let k = m.mask * U.veins;
-      m.emit += k * (0.10 + 2.6 * pl.x);
+      m.emit = m.mask * (0.05 * U.veins + 0.42 * U.veins * U.veins + 2.4 * pl.x * U.veins);
       m.ramp2 = VEIN_A + u32(floor(hash11(floor(s / 23.0) + f32(wall)) * 3.0) + pl.y) % 3u;
     }
     // Long creases where walls meet: the speed lines of the 2-color section.
@@ -159,10 +176,11 @@ fn shade(h: Hit) -> Shade {
     var open = dyn[si].x;
     if (h.s.wall == 0u) { d2 = p.xy; style = (*S).doorIn; dr = (*S).doorRampIn; tu = vec3f(1, 0, 0); tv = vec3f(0, -1, 0); open = dyn[u32(max((*S).prev, 0))].x; }
     o.id = 0.62 + f32(h.s.wall) * 0.03;
-    if (style == 1u) {
+    if (style == 1u || style == 5u) {
       let side = sign(d2.x); let slid = vec2f(d2.x - side * open * 4.6, d2.y);
       uv = vec2f(slid.x, -slid.y) / 8.6 + 0.5; scale = 8.6;
-      m = material(18u, uv, foot / 8.6 / facing); m.ramp2 = dr;
+      m = material(select(19u, 22u, style == 5u), uv, foot / 8.6 / facing); m.ramp2 = dr;
+      if (style == 5u) { m.emit += m.mask * 0.16; }
     } else if (style == 3u) { // an eye: the opening is the pupil
       let r = length(d2); let ap = open * 3.6; let a = atan2(d2.y, d2.x);
       let iris = smoothstep(ap + 1.7, ap + 1.5, r);
@@ -175,7 +193,7 @@ fn shade(h: Hit) -> Shade {
       let r = length(d2); let a = atan2(d2.y, d2.x);
       let blade = (a + open * 1.4 + r * 0.16) / TAU * 8.0; let f = fract(blade);
       uv = vec2f(f, r * 0.22); scale = 5.0;
-      m = material(20u, uv, foot / 5.0 / facing); m.ramp2 = dr;
+      m = material(21u, uv, foot / 5.0 / facing); m.ramp2 = dr;
       m.albedo *= 0.55 + 0.45 * step(0.05, f);
       o.line = select(0.0, 1.0, f < 0.03 + foot * 0.2);
       if (style == 4u) { // white light leaks around the opening
@@ -190,7 +208,7 @@ fn shade(h: Hit) -> Shade {
     let core = pow(facing, 1.5); let pl = pulseAt(s);
     let rim = pow(1.0 - facing, 3.0);
     m = Mat(0.35, STEEL, VEIN_A + u32(hash11(cell) * 3.0) % 3u, body, 0.0, 1.0, vec2f(0.0), floor(vec2f(s, facing) * 16.0));
-    o.emit = body * (0.35 + 1.0 * core + 1.5 * pl.x) * (1.0 - 0.6 * U.gfx) + rim * 0.05;
+    o.emit = body * (0.35 + 1.0 * core + 1.5 * pl.x) * (1.0 - 0.6 * U.gfx) * U.title.y + rim * 0.05;
     o.id = 0.70;
   } else if (kind == K_LAMP) {
     var lv = dyn[si].y; let which = h.s.wall == 0u; let lp = select((*S).lampB, (*S).lampA, which);
@@ -206,8 +224,9 @@ fn shade(h: Hit) -> Shade {
     else if (a.y > a.z) { uv = q.xz; tu = vec3f(1, 0, 0); tv = vec3f(0, 0, 1); }
     else { uv = vec2f(q.x, -q.y); tu = vec3f(1, 0, 0); tv = vec3f(0, -1, 0); }
     uv /= 5.0; scale = 5.0;
-    var mid = 19u;
+    var mid = 20u;
     if (kind == K_COLLAR) { mid = 9u; }
+    if (kind == K_BEAM) { mid = 23u; }
     if (kind == K_CABLE) { m = Mat(0.16, STEEL, STEEL, 0.0, 0.0, 0.3, vec2f(0.0), floor(uv * 128.0)); }
     else if (kind == K_PIPE) { m = Mat(0.55, RUST, RUST, 0.0, 0.0, 0.5, vec2f(0.0), floor(uv * 128.0)); }
     else { m = material(mid, uv, foot / 5.0 / facing); }
@@ -230,14 +249,15 @@ fn shade(h: Hit) -> Shade {
   l.lum *= ao; l.tintLum *= ao;
 
   // Lights carried by the camera and explosions live in unfolded camera space.
-  let pc = F.camPos + h.M * vec3f(0.0) + normalize(viewRay(g_px)) * h.T; let nc = h.M * n; let vc = normalize(F.camPos - pc);
+  let pc = F.camPos + normalize(viewRay(g_px)) * h.T; let nc = h.M * n; let vc = normalize(F.camPos - pc);
   let hd = pc - F.shipPos; let hr = length(hd); let hl = hd / max(hr, 0.01);
   let cone = smoothstep(0.80, 0.97, dot(hl, F.shipFwd));
   let hot = cone * cone * F.headlight * 26.0 / (12.0 + hr * hr * 0.35);
   let sp = pow(max(dot(nc, normalize(vc - hl)), 0.0), mix(12.0, 60.0, gloss)) * gloss * 1.4;
   litAdd(&l, hot * (max(dot(nc, -hl), 0.0) + sp) * m.albedo * (0.6 + 0.4 * ao), WHITE, 0.0);
   for (var i = 0u; i < F.lightCount; i++) {
-    let q = lights[i]; let a = lightAt(q, pc).x; if (a < 0.0005) { continue; }
+    let q = lights[i]; if (q.meshOnly > 0.5) { continue; }
+    let a = lightAt(q, pc).x; if (a < 0.0005) { continue; }
     let L = normalize(q.pos - pc);
     litAdd(&l, a * max(dot(nc, L), 0.0) * m.albedo * (0.5 + 0.5 * ao), q.ramp, 0.9);
   }
@@ -245,6 +265,7 @@ fn shade(h: Hit) -> Shade {
   o.ramp = select(m.ramp, m.ramp2, m.mask > 0.5);
   o.emit += m.emit * mix(0.35, 1.0, dyn[si].y) * 1.4;
   o.emit += dyn[si].z * m.albedo;
+  if (U.white > 0.0 && ((*S).flags & F_YARD) != 0u) { o.emit += U.white * 6.0; o.line = 1.0; }
   if (noTex && !gfx) { o.emit *= 0.6; }
 
   // Surface-anchored halftone for the 2-color section. The cell size follows distance in powers of two.
@@ -264,13 +285,8 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u, @location(2) nrm: 
 @fragment fn fs(v: VO) -> FO {
   g_px = v.pos.xy;
   let rd = normalize(viewRay(v.pos.xy));
-  var w = Walk(F.camSeg, F.camPos, rd, identity3()); var T0 = 0.0;
-  if (U.outside == 1.0) { // the camera is beyond the last portal, in the reactor chamber
-    let S = &segs[F.camSeg]; let k = dot((*S).xp - F.camPos, (*S).xf) / dot(rd, (*S).xf);
-    let q = F.camPos + rd * k - (*S).xp; let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu));
-    if (k < 0.0 || abs(e.x) > 4.2 || abs(e.y) > 3.7) { discard; }
-    w.p = F.camPos + rd * (k + 0.004); T0 = k + 0.004;
-  }
+  var w: Walk; var T0 = 0.0;
+  if (!start(rd, &w, &T0)) { discard; }
   let h = trace(w, T0, 320.0, 110);
   if (!h.ok) { return FO(vec4f(0.0, 0.0, 0.0, 320.0), vec4u(0u, 0u, 0u, 0u), vec4f(0.5, 0.5, 0.0, 0.0), deviceDepth(320.0)); }
   var s = shade(h);

@@ -13,7 +13,7 @@ export type Quad = readonly [P2, P2, P2, P2];
 /** What a wall is made of. The renderer maps these to texture layers. */
 export type Mat =
   | 'rock_a' | 'rock_b' | 'rock_vein' | 'steel' | 'panel_a' | 'panel_b' | 'tech' | 'light' | 'grate' | 'hazard'
-  | 'pipes' | 'cables' | 'concrete' | 'rust' | 'tread' | 'flesh_a' | 'flesh_b' | 'machine';
+  | 'pipes' | 'cables' | 'concrete' | 'rust' | 'tread' | 'flesh_a' | 'flesh_b' | 'machine' | 'floor';
 
 export type DoorStyle = 'none' | 'slab' | 'iris' | 'eye' | 'exit';
 export const DOOR: Record<DoorStyle, number> = { none: 0, slab: 1, iris: 2, eye: 3, exit: 4 };
@@ -30,6 +30,8 @@ export const FLAG = {
   LAMP_A: 512,
   LAMP_B: 1024,
   BEAMS: 2048,
+  FACADE: 4096, // flat wall at the exit with the next segment's opening cut into it
+  LAMPBOX: 8192, // lamp A is a fixture, not a lit ceiling panel
 } as const;
 
 export interface Seg {
@@ -51,6 +53,8 @@ export interface Seg {
   lamps: { pos: V3; lum: number; ramp: number; flicker: number }[];
   door: DoorStyle; // at the exit portal
   doorRamp: number;
+  /** Color-keyed access door: glows in its color, opens only after its key is collected. */
+  access?: boolean;
   /** Bar at which this door opens, if it has one. */
   doorBar: number;
   s0: number; // route distance at the entry
@@ -58,7 +62,8 @@ export interface Seg {
   facet: number;
   seed: number;
   flags: number;
-  sign?: { text: string; wall: number; along: number; across: number; height: number };
+  /** Sign id from the atlas. Wall 4 is the facade; there `along` and `across` are meters from its center. */
+  sign?: { text: string; wall: number; along: number; across: number };
   scene: number;
   /** How this segment was authored, so the escape can rebuild it with gentler bends. */
   def: {
@@ -84,11 +89,13 @@ export interface Style {
   pipes: boolean;
   cables: boolean;
   beams?: boolean;
+  /** False keeps the ceiling dark and hangs a fixture instead of a lit panel. */
+  lit?: boolean;
 }
 
 const STYLES = {
   rock: {
-    mats: ['rock_b', 'rock_a', 'rock_a', 'rock_a'], w: 8.6, h: 7.2, facet: 0.8, jitter: 1.15, frame: false,
+    mats: ['floor', 'rock_a', 'rock_b', 'rock_a'], w: 8.6, h: 7.2, facet: 0.8, jitter: 1.15, frame: false,
     lampRamp: RAMP.SODIUM, lampLum: 5, lampEvery: 2, pipes: true, cables: true,
   },
   shaft: {
@@ -100,12 +107,12 @@ const STYLES = {
     lampRamp: RAMP.COLD, lampLum: 4, lampEvery: 2, pipes: true, cables: true, beams: true,
   },
   vein: {
-    mats: ['rock_b', 'rock_vein', 'rock_a', 'rock_vein'], w: 9.4, h: 7.8, facet: 0.9, jitter: 1.3, frame: false,
+    mats: ['floor', 'rock_vein', 'rock_b', 'rock_vein'], w: 9.4, h: 7.8, facet: 0.9, jitter: 1.3, frame: false,
     lampRamp: RAMP.SODIUM, lampLum: 3.4, lampEvery: 3, pipes: true, cables: false,
   },
   gallery: {
     mats: ['tread', 'rock_vein', 'rust', 'rock_vein'], w: 11, h: 9, facet: 0.7, jitter: 0.8, frame: true,
-    lampRamp: RAMP.SODIUM, lampLum: 6, lampEvery: 2, pipes: true, cables: true, beams: true,
+    lampRamp: RAMP.SODIUM, lampLum: 6, lampEvery: 2, pipes: true, cables: true, beams: true, lit: false,
   },
   hall: { // long straight halls: gates for the escape numerals
     mats: ['hazard', 'tech', 'panel_b', 'tech'], w: 11, h: 9, facet: 0, jitter: 0.2, frame: true,
@@ -218,6 +225,11 @@ export class Mine {
   lamp(s: Seg, ramp: number, lum: number, along = 0.5, x = 0, y = 0.9, flicker = 0): void {
     if (s.lamps.length >= 2) return;
     s.lamps.push({ pos: this.point(s, along, x, y), lum, ramp, flicker });
+    if (s.lamps.length === 1) {
+      const paneled = x === 0 && !s.mats[2].startsWith('rock') && !s.mats[2].startsWith('flesh') && s.def.style.lit !== false;
+      if (paneled) s.mats[2] = 'light';
+      else s.flags |= FLAG.LAMPBOX;
+    }
     s.def.lamps.push([ramp, lum, along, x, y, flicker]);
     s.flags |= s.lamps.length === 1 ? FLAG.LAMP_A : FLAG.LAMP_B;
   }
@@ -303,7 +315,7 @@ export class Mine {
       else n.entry = this.segs[n.prev].exit;
       n.lamps = [];
       n.def.lamps = [];
-      n.flags = o.flags & ~(FLAG.LAMP_A | FLAG.LAMP_B);
+      n.flags = o.flags & ~(FLAG.LAMP_A | FLAG.LAMP_B | FLAG.LAMPBOX);
       for (const l of d.lamps) this.lamp(n, ...l);
       if (!d.lamps.length) {
         o.lamps.forEach((l, i) => {
@@ -312,8 +324,11 @@ export class Mine {
         });
       }
       n.mats = [...o.mats];
+      n.hole = [...o.hole];
+      n.flags |= o.flags & FLAG.LAMPBOX;
       n.door = o.door;
       n.doorRamp = o.doorRamp;
+      n.access = o.access;
       n.facet = o.facet;
       n.seed = o.seed;
       n.sign = o.sign;

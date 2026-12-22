@@ -19,8 +19,8 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u }
   let p = vec2i(pos.xy); var lum = textureLoad(lumTex, p, 0); var idx = textureLoad(idxTex, p, 0);
   if ((idx.b & FLAG_NOFOG) != 0u) { return FO(lum, idx); }
   let D = lum.a; let rd = normalize(viewRay(pos.xy));
-  var w = Walk(F.camSeg, F.camPos, rd, identity3()); var T = 0.0;
-  if (U.outside == 1.0) { let S = &segs[F.camSeg]; T = dot((*S).xp - F.camPos, (*S).xf) / dot(rd, (*S).xf) + 0.004; w.p += rd * T; if (T > D || T < 0.0) { return FO(lum, idx); } }
+  var w: Walk; var T = 0.0;
+  if (!start(rd, &w, &T) || T > D) { return FO(lum, idx); }
   var a = Lit(0.0, 0.0, 255u); var last = -1;
   for (var i = 0; i < 22; i++) {
     let si = w.seg; let S = &segs[si];
@@ -36,7 +36,7 @@ struct FO { @location(0) lum: vec4f, @location(1) idx: vec4u }
   }
   // Lights in camera space: explosions, missiles.
   for (var i = 0u; i < F.lightCount; i++) {
-    let q = lights[i]; if (q.cosOuter > -0.999) { continue; }
+    let q = lights[i]; if (q.cosOuter > -0.999 || q.meshOnly > 0.5) { continue; }
     litAdd(&a, airlight(F.camPos, rd, 0.0, D, vec4f(q.pos, q.lum)) * 0.7, q.ramp, 1.0);
   }
   // The headlight beam: a short march, brightest near the axis.

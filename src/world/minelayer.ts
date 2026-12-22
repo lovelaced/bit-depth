@@ -5,17 +5,17 @@ import { RAMP } from '../engine/ramps.ts';
 import { Shared } from '../engine/shared.ts';
 import { DEPTH_STATE, GBUFFER_TARGETS, VOLUME_TARGETS } from '../engine/types.ts';
 import type { FrameState, Layer } from '../engine/types.ts';
-import type { V3 } from '../engine/math.ts';
-import { xform } from '../engine/math.ts';
+import type { Basis, V3 } from '../engine/math.ts';
+import { IDENT, xform } from '../engine/math.ts';
 import { DOOR, FLAG } from './mine.ts';
 import type { Mat, Mine } from './mine.ts';
 
 const SEG_FLOATS = 84;
 const MAT_ORDER: Mat[] = [
   'rock_a', 'rock_b', 'rock_vein', 'steel', 'panel_a', 'panel_b', 'tech', 'light', 'grate', 'hazard',
-  'pipes', 'cables', 'concrete', 'rust', 'tread', 'flesh_a', 'flesh_b', 'machine',
+  'pipes', 'cables', 'concrete', 'rust', 'tread', 'flesh_a', 'flesh_b', 'machine', 'floor',
 ];
-/** Texture layer name, base ramp, second ramp, gloss. Entries 18-21 are doors, frames, iris blades, spare. */
+/** Texture layer name, base ramp, second ramp, gloss. Entries 19-23: door, frame, iris blade, access door, beam. */
 const MAT_TABLE: [string, number, number, number][] = [
   ['rock_a', RAMP.ROCK, RAMP.VEIN_A, 0.1], ['rock_b', RAMP.SLATE, RAMP.VEIN_B, 0.15], ['rock_vein', RAMP.ROCK, RAMP.VEIN_A, 0.25],
   ['riveted_steel', RAMP.STEEL, RAMP.RUST, 0.45], ['steel_panel_a', RAMP.SLATE, RAMP.RUST, 0.45], ['steel_panel_b', RAMP.STEEL, RAMP.RUST, 0.45],
@@ -23,8 +23,9 @@ const MAT_TABLE: [string, number, number, number][] = [
   ['hazard', RAMP.STEEL, RAMP.HAZARD, 0.35], ['pipe_wall', RAMP.SLATE, RAMP.RUST, 0.4], ['cable_wall', RAMP.STEEL, RAMP.TRIM, 0.3],
   ['concrete_worn', RAMP.ROCK, RAMP.RUST, 0.1], ['rust_plate', RAMP.RUST, RAMP.STEEL, 0.25], ['floor_tread', RAMP.STEEL, RAMP.RUST, 0.5],
   ['flesh_a', RAMP.FLESH, RAMP.VEIN_A, 0.8], ['flesh_b', RAMP.FLESH, RAMP.VEIN_C, 0.9], ['machine_side', RAMP.HAZARD, RAMP.STEEL, 0.4],
+  ['rock_floor', RAMP.SLATE, RAMP.RUST, 0.2],
   ['door_skin', RAMP.STEEL, RAMP.HAZARD, 0.5], ['riveted_steel', RAMP.STEEL, RAMP.RUST, 0.45], ['iris_blade', RAMP.STEEL, RAMP.HAZARD, 0.6],
-  ['steel_panel_a', RAMP.SLATE, RAMP.RUST, 0.4],
+  ['door_access', RAMP.STEEL, RAMP.COLD, 0.5], ['beam', RAMP.STEEL, RAMP.RUST, 0.4],
 ];
 
 /** Per-frame controls for the mine. The scenes fill this in. */
@@ -45,6 +46,13 @@ export interface MineFx {
   veins: number;
   look: [number, number, number, number];
   gfx: number;
+  /** Brightness of the color in the glass pipes. */
+  pipeGlow: number;
+  /** 1 = the yard is flooded with white light. */
+  white: number;
+  /** Segment that contains the camera, and the transform from camera space into it. */
+  startSeg: number;
+  toSeg: { pos: V3; basis: Basis };
   /** Per segment: door opening 0..1, lamp level, flash. */
   door(seg: number): number;
   lamp(seg: number): number;
@@ -52,7 +60,8 @@ export interface MineFx {
 }
 export const defaultFx = (): MineFx => ({
   pulses: [], breatheAt: 0, breathe: 0, infect: 0, melt: 0, liquid: 0, wet: 0.6, flow: 0, dry: 0, outside: 0,
-  hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, door: () => 1, lamp: () => 1, flash: () => 0,
+  hurt: 0, exitAperture: 0, veins: 1, look: [0, 0, 0, 0], gfx: 0, white: 0, pipeGlow: 1,
+  startSeg: 0, toSeg: { pos: [0, 0, 0], basis: IDENT }, door: () => 1, lamp: () => 1, flash: () => 0,
 });
 
 export interface SignRect { x: number; y: number; w: number; h: number }
@@ -65,7 +74,9 @@ export class MineBuffers {
   private dyn: GPUBuffer;
   private uni: GPUBuffer;
   private dynData: Float32Array;
-  private u = new Float32Array(32 + 20 + 96);
+  /** Half width of COLOR in the title sign, as a fraction of the sign. */
+  titleHalf = 0.2;
+  private u = new Float32Array(32 + 20 + 4 + 12 + 96);
 
   constructor(gpu: Gpu, mine: Mine, materialLayers: Record<string, number>, signRects: Map<string, SignRect>) {
     this.gpu = gpu;
@@ -98,8 +109,8 @@ export class MineBuffers {
       v3(s.exitPos); data[o - 1] = s.seed;
       const p = s.prev >= 0 ? mine.segs[s.prev] : undefined;
       const fromExit = p && p.next === s.id;
-      v3(s.parentBasis.r); ui[o - 1] = fromExit ? DOOR[p.door] : 0;
-      v3(s.parentBasis.u); ui[o - 1] = DOOR[s.door];
+      v3(s.parentBasis.r); ui[o - 1] = fromExit ? (p.access ? 5 : DOOR[p.door]) : 0;
+      v3(s.parentBasis.u); ui[o - 1] = s.access ? 5 : DOOR[s.door];
       v3(s.parentBasis.f); ui[o - 1] = fromExit ? p.doorRamp : 0;
       v3(s.parentPos); ui[o - 1] = s.doorRamp;
       s.mats.forEach((m, i) => { ui[o + i] = MAT_ORDER.indexOf(m); });
@@ -119,9 +130,9 @@ export class MineBuffers {
       const r = s.sign && signRects.get(s.sign.text);
       if (s.sign && r) {
         data.set([r.x, r.y, r.w, r.h], o);
-        const hh = s.sign.height / 2;
-        const hw = Math.min((hh * r.w) / r.h, s.len * 0.42);
-        data.set([s.sign.along * s.len, s.sign.across, hw / 0.94, hh / 0.82], o + 4);
+        // One sign texel is one wall texel, 6.25 cm.
+        const along = s.sign.wall === 4 ? s.sign.along : s.sign.along * s.len;
+        data.set([along, s.sign.across, (r.w * 0.0625) / 2, (r.h * 0.0625) / 2], o + 4);
       }
     });
     const segBuf = d.createBuffer({ label: 'segs', size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -129,7 +140,7 @@ export class MineBuffers {
     this.dynData = new Float32Array(n * 4);
     this.dyn = d.createBuffer({ label: 'seg-dyn', size: n * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.uni = d.createBuffer({ label: 'mine-u', size: this.u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 52 + i * 4));
+    MAT_TABLE.forEach(([name, a, b, g], i) => this.u.set([materialLayers[name] ?? 0, a, b, g], 68 + i * 4));
     const vis = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE;
     this.layout = d.createBindGroupLayout({
       label: 'mine',
@@ -174,6 +185,13 @@ export class MineBuffers {
     for (let i = 0; i < 4; i++) u[44 + i] = fx.look[i];
     u[48] = shipS;
     u[49] = fx.gfx;
+    u[50] = fx.startSeg;
+    u[51] = fx.white;
+    const { r, u: up, f } = fx.toSeg.basis;
+    u[52] = this.titleHalf;
+    u[53] = fx.pipeGlow;
+    // Rows of the rotation that takes camera space into the starting segment.
+    u.set([r[0], up[0], f[0], fx.toSeg.pos[0], r[1], up[1], f[1], fx.toSeg.pos[1], r[2], up[2], f[2], fx.toSeg.pos[2]], 56);
     this.gpu.queue.writeBuffer(this.uni, 0, u);
     const n = this.mine.segs.length;
     for (let i = 0; i < n; i++) {

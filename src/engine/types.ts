@@ -16,6 +16,8 @@ export interface LightDef {
   dir?: V3;
   cosOuter?: number; // omit for a point light
   cosInner?: number;
+  /** Lights ships and props but not the mine, which already has this lamp. */
+  meshOnly?: boolean;
 }
 
 /** Settings for quantizing, line drawing, feedback and lookup. All plain numbers. */
@@ -79,6 +81,8 @@ export interface FrameState {
   post: PostParams;
   palette: PaletteFrame;
   calm: boolean;
+  /** Adds nearby mine lamps to `lights`, once lamp levels are known. */
+  mineLamps?: () => void;
 }
 
 /** A piece of the picture. All resources are created in its constructor, before playback. */

@@ -22,7 +22,9 @@ struct MineU {
   liquid: f32, wet: f32, flow: f32, dry: f32,       // flow: distance the pipe color has moved
   outside: f32, hurt: f32, exitAperture: f32, veins: f32,
   look: vec4f,                                     // where the eyes look (portal plane), blink, dread
-  shipS: f32, gfx: f32, seen: f32, pad: f32,
+  shipS: f32, gfx: f32, startSeg: f32, white: f32, // white: the yard floods with light (escape)
+  title: vec4f,                                    // half width of the word COLOR in the title sign
+  toSegR: vec4f, toSegU: vec4f, toSegF: vec4f,     // camera space to the starting segment: rows, w = offset
   mat: array<vec4f, 24>,                           // texture layer, ramp, second ramp, gloss
 }
 @group(MINE_GROUP) @binding(0) var<storage, read> segs: array<Seg>;
@@ -32,6 +34,7 @@ struct MineU {
 const F_FRAME_IN = 1u; const F_FRAME_OUT = 2u; const F_CAP_IN = 4u; const F_CAP_OUT = 8u;
 const F_PIPES = 16u; const F_CABLES = 32u; const F_YARD = 64u; const F_ROUTE = 128u;
 const F_RING = 256u; const F_LAMP_A = 512u; const F_LAMP_B = 1024u; const F_BEAMS = 2048u;
+const F_FACADE = 4096u; const F_LAMPBOX = 8192u;
 
 const K_WALL = 0u; const K_FRAME = 1u; const K_DOOR = 2u; const K_PIPE = 3u; const K_GLASS = 4u;
 const K_LAMP = 5u; const K_CABLE = 6u; const K_BEAM = 7u; const K_CAP = 8u; const K_COLLAR = 9u;
@@ -65,7 +68,7 @@ fn quadPoint(a: vec3f, b: vec3f, c: vec3f, d: vec3f, u: f32, v: f32) -> vec3f { 
 
 fn doorD(style: u32, q: vec2f, along: f32, open: f32) -> f32 { // q: portal plane, along: distance from the plane
   let slab = abs(along) - 0.2;
-  if (style == 1u) {
+  if (style == 1u || style == 5u) { // 5: color-keyed access door
     let tooth = abs(fract(q.y * 0.35 + 0.25) - 0.5) * 0.9 - 0.22;
     return max(slab, (open * 4.6 - abs(q.x + tooth * sign(1.0 - open))) * 0.85);
   }
@@ -106,7 +109,7 @@ fn map(si: u32, p: vec3f) -> Surf {
   if (w3.x < r.d) { r = Surf(w3.x, K_WALL, 3u, w3.y, t); }
 
   let facet = (*S).facet;
-  let rocky = (*S).mats[r.wall] <= 2u || (*S).mats[r.wall] == 15u || (*S).mats[r.wall] == 16u;
+  let rocky = (*S).mats[r.wall] <= 2u || (*S).mats[r.wall] == 15u || (*S).mats[r.wall] == 16u || (*S).mats[r.wall] == 18u;
   if (facet > 0.0 && r.d < facet + 0.6 && rocky) { r.d = (r.d - facets(r.wall, s, r.w) * facet) * 0.86; }
   if (U.liquid > 0.0 && r.d < 2.0) { // waves use the perimeter so they join at corners
     let c = (f32(r.wall) + r.w) * TAU / 4.0; let T = F.world;
@@ -126,6 +129,12 @@ fn map(si: u32, p: vec3f) -> Surf {
     let ring = min(shellD - 0.36, ch);
     if ((fl & F_FRAME_IN) != 0u) { let k = max(d0 - 0.34, ring); if (k < r.d) { r.d = k; r.kind = K_FRAME; } }
     if ((fl & F_FRAME_OUT) != 0u) { let k = max(d1 - 0.34, ring); if (k < r.d) { r.d = k; r.kind = K_FRAME; } }
+  }
+  if ((fl & F_FACADE) != 0u) {
+    let q = p - (*S).xp; let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu)); let h = (*S).hole;
+    let hd = max(max(h.x - e.x, e.x - h.y), max(h.z - e.y, e.y - h.w));
+    let k = max(d1, -hd); if (k < r.d) { r.d = k; r.kind = K_CAP; r.wall = 4u; }
+    let rim = max(abs(hd - 0.35) - 0.35, d1 - 0.5); if (rim < r.d) { r.d = rim; r.kind = K_COLLAR; }
   }
   if ((fl & F_CAP_OUT) != 0u && d1 < r.d) { r.d = d1; r.kind = K_CAP; }
   if ((fl & F_CAP_IN) != 0u && d0 < r.d) { r.d = d0; r.kind = K_CAP; }
@@ -153,12 +162,13 @@ fn map(si: u32, p: vec3f) -> Surf {
     let k = max(max(u - 0.24, raw.z - 0.62), -max(raw.z - 0.44, 0.09 - u));
     if (k < r.d) { r.d = k; r.kind = K_BEAM; }
   }
-  if ((fl & F_LAMP_A) != 0u) { let k = box3(p - (*S).lampA.xyz, vec3f(0.62, 0.10, 0.20)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_LAMP; r.wall = 0u; } }
+  if ((fl & F_LAMPBOX) != 0u) { let k = box3(p - (*S).lampA.xyz, vec3f(0.62, 0.10, 0.20)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_LAMP; r.wall = 0u; } }
   if ((fl & F_LAMP_B) != 0u) { let k = box3(p - (*S).lampB.xyz, vec3f(0.12, 0.42, 0.26)) - 0.02; if (k < r.d) { r.d = k; r.kind = K_LAMP; r.wall = 1u; } }
 
   if ((*S).doorOut != 0u && d1 < 3.0) {
     let q = p - (*S).xp;
-    let k = doorD((*S).doorOut, vec2f(dot(q, (*S).xr), dot(q, (*S).xu)), d1, dyn[si].x);
+    let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu)); var k = doorD((*S).doorOut, e, d1, dyn[si].x);
+    if ((fl & F_FACADE) != 0u) { let h = (*S).hole; k = max(k, max(max(h.x - e.x, e.x - h.y), max(h.z - e.y, e.y - h.w))); }
     if (k < r.d) { r.d = k; r.kind = K_DOOR; r.wall = 1u; }
   }
   if ((*S).doorIn != 0u && d0 < 3.0 && (*S).prev >= 0) {
@@ -233,4 +243,18 @@ fn mapN(si: u32, p: vec3f, e: f32) -> vec3f {
   let k = vec2f(1.0, -1.0);
   return normalize(k.xyy * map(si, p + k.xyy * e).d + k.yyx * map(si, p + k.yyx * e).d
                  + k.yxy * map(si, p + k.yxy * e).d + k.xxx * map(si, p + k.xxx * e).d);
+}
+
+/** Set up the walk for a camera ray. The camera may sit beyond the last portal, looking in. */
+fn start(rd: vec3f, w: ptr<function, Walk>, T0: ptr<function, f32>) -> bool {
+  let Q = mat3x3f(U.toSegR.xyz, U.toSegU.xyz, U.toSegF.xyz); // columns are the rows of the transform
+  let o = F.camPos * Q + vec3f(U.toSegR.w, U.toSegU.w, U.toSegF.w); let d = rd * Q;
+  (*w) = Walk(u32(U.startSeg), o, d, Q); (*T0) = 0.0;
+  if (U.outside > 0.5) {
+    let S = &segs[u32(U.startSeg)]; let k = dot((*S).xp - o, (*S).xf) / dot(d, (*S).xf);
+    let q = o + d * k - (*S).xp; let e = vec2f(dot(q, (*S).xr), dot(q, (*S).xu));
+    if (k < 0.0 || abs(e.x) > 4.3 || abs(e.y) > 3.8) { return false; }
+    (*w).p = o + d * (k + 0.004); (*T0) = k + 0.004;
+  }
+  return true;
 }

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last Color Out</title>
+<link rel="stylesheet" href="./src/ui/boot.css">
+</head>
+<body>
+<canvas id="screen"></canvas>
+<main id="boot">
+  <h1>Last Color Out</h1>
+  <p id="status" role="status">Getting the mine ready</p>
+  <div id="bar"><i></i></div>
+  <button id="start" disabled>Click to start</button>
+  <label><input type="checkbox" id="calm"> Calm version: less motion, no strobing</label>
+  <p class="warn">This demo has fast motion, flickering lights and high-contrast patterns. If you or anyone watching has photosensitive epilepsy, please skip it or use the calm version.</p>
+  <p class="small">4 minutes 48 seconds. Best on a big screen with the sound up.</p>
+</main>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
